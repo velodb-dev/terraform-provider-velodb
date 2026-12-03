@@ -82,16 +82,24 @@ func (d *ClustersDataSource) Schema(_ context.Context, _ datasource.SchemaReques
 				Computed:    true,
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: map[string]schema.Attribute{
-						"cluster_id":     schema.StringAttribute{Computed: true},
-						"warehouse_id":   schema.StringAttribute{Computed: true},
-						"name":           schema.StringAttribute{Computed: true},
-						"status":         schema.StringAttribute{Computed: true},
-						"cluster_type":   schema.StringAttribute{Computed: true},
-						"cloud_provider": schema.StringAttribute{Computed: true},
-						"region":         schema.StringAttribute{Computed: true},
-						"zone":           schema.StringAttribute{Computed: true},
-						"disk_sum_size":  schema.Int64Attribute{Computed: true},
-						"billing_model":  schema.StringAttribute{Computed: true},
+						"cluster_id":         schema.StringAttribute{Computed: true},
+						"warehouse_id":       schema.StringAttribute{Computed: true},
+						"name":               schema.StringAttribute{Computed: true},
+						"status":             schema.StringAttribute{Computed: true},
+						"cluster_type":       schema.StringAttribute{Computed: true},
+						"cloud_provider":     schema.StringAttribute{Computed: true},
+						"region":             schema.StringAttribute{Computed: true},
+						"zone":               schema.StringAttribute{Computed: true},
+						"disk_sum_size":      schema.Int64Attribute{Computed: true},
+						"billing_model":      schema.StringAttribute{Computed: true},
+						"cache_storage_type": schema.Int64Attribute{Computed: true},
+						"capacity_model":     schema.StringAttribute{Computed: true},
+						"node_vcpu":          schema.Int64Attribute{Computed: true},
+						"memory_per_vcpu":    schema.Int64Attribute{Computed: true},
+						"compute_vcpu":       schema.Int64Attribute{Computed: true},
+						"cache_gb":           schema.Int64Attribute{Computed: true},
+						"node_count":         schema.Int64Attribute{Computed: true},
+						"node_cache":         schema.Int64Attribute{Computed: true},
 						"auto_pause": schema.ListNestedAttribute{
 							Description: "Auto-pause configuration when returned by the API.",
 							Computed:    true,
@@ -155,20 +163,28 @@ func (d *ClustersDataSource) Read(ctx context.Context, req datasource.ReadReques
 	}
 
 	clusterAttrTypes := map[string]attr.Type{
-		"cluster_id":     types.StringType,
-		"warehouse_id":   types.StringType,
-		"name":           types.StringType,
-		"status":         types.StringType,
-		"cluster_type":   types.StringType,
-		"cloud_provider": types.StringType,
-		"region":         types.StringType,
-		"zone":           types.StringType,
-		"disk_sum_size":  types.Int64Type,
-		"billing_model":  types.StringType,
-		"auto_pause":     types.ListType{ElemType: types.ObjectType{AttrTypes: dataSourceAutoPauseAttrTypes()}},
-		"created_at":     types.StringType,
-		"started_at":     types.StringType,
-		"expire_time":    types.StringType,
+		"cluster_id":         types.StringType,
+		"warehouse_id":       types.StringType,
+		"name":               types.StringType,
+		"status":             types.StringType,
+		"cluster_type":       types.StringType,
+		"cloud_provider":     types.StringType,
+		"region":             types.StringType,
+		"zone":               types.StringType,
+		"disk_sum_size":      types.Int64Type,
+		"billing_model":      types.StringType,
+		"cache_storage_type": types.Int64Type,
+		"capacity_model":     types.StringType,
+		"node_vcpu":          types.Int64Type,
+		"memory_per_vcpu":    types.Int64Type,
+		"compute_vcpu":       types.Int64Type,
+		"cache_gb":           types.Int64Type,
+		"node_count":         types.Int64Type,
+		"node_cache":         types.Int64Type,
+		"auto_pause":         types.ListType{ElemType: types.ObjectType{AttrTypes: dataSourceAutoPauseAttrTypes()}},
+		"created_at":         types.StringType,
+		"started_at":         types.StringType,
+		"expire_time":        types.StringType,
 	}
 
 	filtered := result.Data
@@ -201,20 +217,28 @@ func (d *ClustersDataSource) Read(ctx context.Context, req datasource.ReadReques
 		autoPause := dataSourceAutoPauseToList(cl.AutoPause, &resp.Diagnostics)
 
 		obj, diags := types.ObjectValue(clusterAttrTypes, map[string]attr.Value{
-			"cluster_id":     types.StringValue(cl.ClusterID),
-			"warehouse_id":   types.StringValue(cl.WarehouseID),
-			"name":           types.StringValue(cl.Name),
-			"status":         types.StringValue(cl.Status),
-			"cluster_type":   stringVal(cl.ClusterType),
-			"cloud_provider": stringVal(cl.CloudProvider),
-			"region":         stringVal(cl.Region),
-			"zone":           stringVal(cl.Zone),
-			"disk_sum_size":  diskSize,
-			"billing_model":  stringVal(cl.BillingModel),
-			"auto_pause":     autoPause,
-			"created_at":     createdAt,
-			"started_at":     startedAt,
-			"expire_time":    expireTime,
+			"cluster_id":         types.StringValue(cl.ClusterID),
+			"warehouse_id":       types.StringValue(cl.WarehouseID),
+			"name":               types.StringValue(cl.Name),
+			"status":             types.StringValue(cl.Status),
+			"cluster_type":       stringVal(cl.ClusterType),
+			"cloud_provider":     stringVal(cl.CloudProvider),
+			"region":             stringVal(cl.Region),
+			"zone":               stringVal(cl.Zone),
+			"disk_sum_size":      diskSize,
+			"billing_model":      stringVal(cl.BillingModel),
+			"capacity_model":     stringVal(cl.CapacityModel),
+			"node_vcpu":          nodeIntValue(cl.NodeVcpu),
+			"memory_per_vcpu":    nodeIntValue(cl.MemoryPerVcpu),
+			"compute_vcpu":       nodeIntValue(cl.ComputeVcpu),
+			"cache_gb":           nodeIntValue(cl.CacheGb),
+			"node_count":         types.Int64Value(int64(cl.NodeCount)),
+			"node_cache":         nodeIntValue(cl.NodeCache),
+			"cache_storage_type": nodeIntValue(cl.CacheStorageType),
+			"auto_pause":         autoPause,
+			"created_at":         createdAt,
+			"started_at":         startedAt,
+			"expire_time":        expireTime,
 		})
 		resp.Diagnostics.Append(diags...)
 		items = append(items, obj)
@@ -280,4 +304,11 @@ func dataSourceAutoPauseToList(autoPause *client.AutoPauseConfig, diags *diag.Di
 	list, d := types.ListValue(objectType, []attr.Value{obj})
 	diags.Append(d...)
 	return list
+}
+
+func nodeIntValue(value *int) types.Int64 {
+	if value == nil {
+		return types.Int64Null()
+	}
+	return types.Int64Value(int64(*value))
 }

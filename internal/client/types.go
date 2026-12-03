@@ -47,11 +47,15 @@ type CreateWarehouseRequest struct {
 }
 
 type InitialClusterRequest struct {
-	Zone        string           `json:"zone"`
-	ComputeVcpu int              `json:"computeVcpu"`
-	Ratio       *int             `json:"ratio,omitempty"`
-	CacheGb     int              `json:"cacheGb"`
-	AutoPause   *AutoPauseConfig `json:"autoPause,omitempty"`
+	CacheStorageType *int             `json:"cacheStorageType,omitempty"`
+	Zone             string           `json:"zone"`
+	ComputeVcpu      *int             `json:"computeVcpu,omitempty"`
+	MemoryPerVcpu    *int             `json:"memoryPerVcpu,omitempty"`
+	CacheGb          *int             `json:"cacheGb,omitempty"`
+	AutoPause        *AutoPauseConfig `json:"autoPause,omitempty"`
+	NodeVcpu         *int             `json:"nodeVcpu,omitempty"`
+	NodeCount        *int             `json:"nodeCount,omitempty"`
+	NodeCache        *int             `json:"nodeCache,omitempty"`
 }
 
 type AutoPauseConfig struct {
@@ -85,6 +89,7 @@ type WarehouseItem struct {
 	CloudProvider              string                    `json:"cloudProvider"`
 	Region                     string                    `json:"region"`
 	Zone                       string                    `json:"zone,omitempty"`
+	ZoneMap                    map[string]string         `json:"zoneMap,omitempty"`
 	DeploymentMode             string                    `json:"deploymentMode,omitempty"`
 	CoreVersion                string                    `json:"coreVersion,omitempty"`
 	PayType                    string                    `json:"payType,omitempty"`
@@ -135,13 +140,17 @@ type RegisterWarehousePrivateEndpointRequest struct {
 // --- Cluster ---
 
 type CreateClusterRequest struct {
-	Name        string           `json:"name"`
-	ClusterType string           `json:"clusterType"`
-	Zone        *string          `json:"zone,omitempty"`
-	ComputeVcpu int              `json:"computeVcpu"`
-	Ratio       *int             `json:"ratio,omitempty"`
-	CacheGb     int              `json:"cacheGb"`
-	AutoPause   *AutoPauseConfig `json:"autoPause,omitempty"`
+	CacheStorageType *int             `json:"cacheStorageType,omitempty"`
+	Name             string           `json:"name"`
+	ClusterType      string           `json:"clusterType"`
+	Zone             *string          `json:"zone,omitempty"`
+	ComputeVcpu      *int             `json:"computeVcpu,omitempty"`
+	MemoryPerVcpu    *int             `json:"memoryPerVcpu,omitempty"`
+	CacheGb          *int             `json:"cacheGb,omitempty"`
+	AutoPause        *AutoPauseConfig `json:"autoPause,omitempty"`
+	NodeVcpu         *int             `json:"nodeVcpu,omitempty"`
+	NodeCount        *int             `json:"nodeCount,omitempty"`
+	NodeCache        *int             `json:"nodeCache,omitempty"`
 }
 
 type UpdateClusterRequest struct {
@@ -149,6 +158,10 @@ type UpdateClusterRequest struct {
 	ComputeVcpu *int             `json:"computeVcpu,omitempty"`
 	CacheGb     *int             `json:"cacheGb,omitempty"`
 	AutoPause   *AutoPauseConfig `json:"autoPause,omitempty"`
+	NodeVcpu    *int             `json:"nodeVcpu,omitempty"`
+	NodeCount   *int             `json:"nodeCount,omitempty"`
+	NodeCache   *int             `json:"nodeCache,omitempty"`
+	ScalingMode string           `json:"scalingMode,omitempty"`
 }
 
 type ClusterConnectionInfo struct {
@@ -158,6 +171,7 @@ type ClusterConnectionInfo struct {
 }
 
 type ClusterItem struct {
+	CacheStorageType      *int                   `json:"cacheStorageType,omitempty"`
 	ClusterID             string                 `json:"clusterId"`
 	WarehouseID           string                 `json:"warehouseId"`
 	Name                  string                 `json:"name"`
@@ -166,6 +180,9 @@ type ClusterItem struct {
 	CloudProvider         string                 `json:"cloudProvider,omitempty"`
 	Region                string                 `json:"region,omitempty"`
 	Zone                  string                 `json:"zone,omitempty"`
+	ComputeVcpu           *int                   `json:"computeVcpu,omitempty"`
+	CacheGb               *int                   `json:"cacheGb,omitempty"`
+	MemoryPerVcpu         *int                   `json:"memoryPerVcpu,omitempty"`
 	DiskSumSize           int                    `json:"diskSumSize,omitempty"`
 	BillingModel          string                 `json:"billingModel,omitempty"`
 	Period                int                    `json:"period,omitempty"`
@@ -178,6 +195,9 @@ type ClusterItem struct {
 	ExpireTime            *time.Time             `json:"expireTime,omitempty"`
 	AutoPause             *AutoPauseConfig       `json:"autoPause,omitempty"`
 	ConnectionInfo        *ClusterConnectionInfo `json:"connectionInfo,omitempty"`
+	CapacityModel         string                 `json:"capacityModel,omitempty"`
+	NodeVcpu              *int                   `json:"nodeVcpu,omitempty"`
+	NodeCache             *int                   `json:"nodeCache,omitempty"`
 }
 
 // ClusterDetail — GET /clusters/{id} returns richer mixed-billing info
