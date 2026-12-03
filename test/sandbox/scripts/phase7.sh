@@ -10,7 +10,7 @@ cd "$WORKDIR"
 cat > base.tf <<'HCL'
 terraform {
   required_providers {
-    velodb = { source = "velodb/velodb" }
+    velodb = { source = "velodb-dev/velodb" }
   }
 }
 

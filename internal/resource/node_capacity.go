@@ -10,7 +10,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/velodb/terraform-provider-velodb/internal/client"
+	"github.com/velodb-dev/terraform-provider-velodb/internal/client"
 )
 
 func knownInt(value types.Int64) bool { return !value.IsNull() && !value.IsUnknown() }

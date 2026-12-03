@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/velodb/terraform-provider-velodb/internal/validation"
+	"github.com/velodb-dev/terraform-provider-velodb/internal/validation"
 )
 
 const awsPolicyVersion = "2012-10-17"

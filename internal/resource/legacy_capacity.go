@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
-	"github.com/velodb/terraform-provider-velodb/internal/client"
+	"github.com/velodb-dev/terraform-provider-velodb/internal/client"
 )
 
 func legacyCapacityUpdates(plan, state ClusterResourceModel, diags *diag.Diagnostics) []client.UpdateClusterRequest {

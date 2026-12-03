@@ -247,8 +247,8 @@ backend loses the association between the request and the created cluster.
 ## Linking to BYOC module outputs
 
 For managed AWS BYOC deployments, the
-[`aws_byoc`](https://github.com/velodb/terraform-provider-velodb/tree/main/modules/aws_byoc)
-and [`aws_byoc_existing`](https://github.com/velodb/terraform-provider-velodb/tree/main/modules/aws_byoc_existing)
+[`aws_byoc`](https://github.com/velodb-dev/terraform-provider-velodb/tree/main/modules/aws_byoc)
+and [`aws_byoc_existing`](https://github.com/velodb-dev/terraform-provider-velodb/tree/main/modules/aws_byoc_existing)
 modules expose the warehouse and initial-cluster IDs. Additional physical
 clusters can be declared as standalone resources:
 

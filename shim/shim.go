@@ -12,7 +12,7 @@ package shim
 import (
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 
-	velodbprovider "github.com/velodb/terraform-provider-velodb/internal/provider"
+	velodbprovider "github.com/velodb-dev/terraform-provider-velodb/internal/provider"
 )
 
 // NewProvider returns the plugin-framework provider constructor for the given

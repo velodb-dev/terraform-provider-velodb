@@ -20,7 +20,7 @@ least one of `use_tde` or `use_ebs` must be `true`.
 
 The KMS key policy must grant VeloDB the access it requires. Generate the correct
 key policy with the [`velodb_aws_kms_key_policy`](../data-sources/aws_kms_key_policy.md)
-data source. The [`aws_byoc`](https://github.com/velodb/terraform-provider-velodb/tree/main/modules/aws_byoc)
+data source. The [`aws_byoc`](https://github.com/velodb-dev/terraform-provider-velodb/tree/main/modules/aws_byoc)
 and `aws_byoc_existing` modules can create and register these keys for you.
 
 ## Example Usage

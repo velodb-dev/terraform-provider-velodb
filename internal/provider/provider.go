@@ -11,9 +11,9 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
-	"github.com/velodb/terraform-provider-velodb/internal/client"
-	velodb_datasource "github.com/velodb/terraform-provider-velodb/internal/datasource"
-	velodb_resource "github.com/velodb/terraform-provider-velodb/internal/resource"
+	"github.com/velodb-dev/terraform-provider-velodb/internal/client"
+	velodb_datasource "github.com/velodb-dev/terraform-provider-velodb/internal/datasource"
+	velodb_resource "github.com/velodb-dev/terraform-provider-velodb/internal/resource"
 )
 
 var _ provider.Provider = &VeloDBProvider{}
