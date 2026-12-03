@@ -13,7 +13,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
-	"github.com/velodb/terraform-provider-velodb/internal/client"
+	"github.com/velodb-dev/terraform-provider-velodb/internal/client"
 )
 
 // The caller holds mu, shared with virtual-cluster updates so bound deletes fail.

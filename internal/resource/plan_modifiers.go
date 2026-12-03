@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"net"
 
-	"github.com/velodb/terraform-provider-velodb/internal/client"
+	"github.com/velodb-dev/terraform-provider-velodb/internal/client"
 )
 
 // userError extracts a user-friendly message from an API or network error.

@@ -30,7 +30,7 @@ This provider exposes its entry point through a small, non-`internal` **`shim`**
 package precisely so the bridge (a separate Go module) can import it:
 
 ```go
-// github.com/velodb/terraform-provider-velodb/shim
+// github.com/velodb-dev/terraform-provider-velodb/shim
 func NewProvider(version string) func() provider.Provider
 ```
 
@@ -65,7 +65,7 @@ go 1.24.0
 
 require (
     github.com/pulumi/pulumi-terraform-bridge/v3 v3.132.0
-    github.com/velodb/terraform-provider-velodb v1.1.10
+    github.com/velodb-dev/terraform-provider-velodb v1.2.0
 )
 
 // Pulumi's fork of terraform-plugin-sdk is required transitively.
@@ -84,7 +84,7 @@ import (
     "github.com/pulumi/pulumi-terraform-bridge/v3/pkg/tfbridge"
     "github.com/pulumi/pulumi-terraform-bridge/v3/pkg/tfbridge/tokens"
 
-    velodbshim "github.com/velodb/terraform-provider-velodb/shim"
+    velodbshim "github.com/velodb-dev/terraform-provider-velodb/shim"
 
     "github.com/velodb/pulumi-velodb/provider/pkg/version"
 )
@@ -104,7 +104,7 @@ func Provider() tfbridge.ProviderInfo {
         License:      "Apache-2.0",
         Homepage:     "https://www.velodb.io",
         Repository:   "https://github.com/velodb/pulumi-velodb",
-        GitHubOrg:    "velodb",
+        GitHubOrg:    "velodb-dev",
         MetadataInfo: tfbridge.NewProviderMetadata(metadata),
         // api_key is already marked Sensitive in the Terraform schema, so the
         // bridge carries it through as a secret automatically — no override needed.

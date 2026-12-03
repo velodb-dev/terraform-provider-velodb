@@ -5,7 +5,7 @@ terraform {
       version = "~> 5.0"
     }
     velodb = {
-      source = "velodb/velodb"
+      source = "velodb-dev/velodb"
     }
   }
 }

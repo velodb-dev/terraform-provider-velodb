@@ -13,7 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
-	"github.com/velodb/terraform-provider-velodb/internal/client"
+	"github.com/velodb-dev/terraform-provider-velodb/internal/client"
 )
 
 func TestVirtualClusterReadRoleSwitchWarning(t *testing.T) {

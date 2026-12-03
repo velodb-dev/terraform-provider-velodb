@@ -1,4 +1,4 @@
-module github.com/velodb/terraform-provider-velodb
+module github.com/velodb-dev/terraform-provider-velodb
 
 go 1.24.0
 

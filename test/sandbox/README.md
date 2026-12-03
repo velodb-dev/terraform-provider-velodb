@@ -41,7 +41,7 @@ go install .
 cat > ~/.terraformrc <<EOF
 provider_installation {
   dev_overrides {
-    "velodb/velodb" = "$(go env GOPATH)/bin"
+    "velodb-dev/velodb" = "$(go env GOPATH)/bin"
   }
   direct {}
 }

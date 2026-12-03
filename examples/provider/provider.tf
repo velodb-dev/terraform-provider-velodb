@@ -1,8 +1,8 @@
 terraform {
   required_providers {
     velodb = {
-      source  = "velodb/velodb"
-      version = "~> 1.1"
+      source  = "velodb-dev/velodb"
+      version = "~> 1.2"
     }
   }
 }
