@@ -881,11 +881,14 @@ func (r *WarehouseResource) Read(ctx context.Context, req resource.ReadRequest, 
 		return
 	}
 
-	if !state.ID.IsNull() {
-		r.readInitialCapacity(ctx, &state, &resp.Diagnostics)
-		if resp.Diagnostics.HasError() {
-			return
-		}
+	if state.ID.IsNull() {
+		resp.State.RemoveResource(ctx)
+		return
+	}
+
+	r.readInitialCapacity(ctx, &state, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
 	}
 
 	state.AdminPassword = priorPassword

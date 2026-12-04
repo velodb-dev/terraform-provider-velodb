@@ -19,6 +19,10 @@ Manages a COMPUTE cluster within a VeloDB Cloud warehouse.
 | Billing | `billing_method` is read from the API. Billing selection is not part of the current create/update schema. |
 | Connection info | Public and private endpoints are exposed as computed attributes. |
 
+When the API returns `404` for a cluster, refresh removes it from Terraform state.
+If the cluster is still configured, the next plan proposes to create it. An
+access error such as `403` stops refresh and preserves the cluster state.
+
 See [Node-based capacity and migration](../guides/node-capacity.md) for per-node units, updates, imports, and deployment requirements.
 
 ## Constraints
