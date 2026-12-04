@@ -392,6 +392,10 @@ func (r *ClusterResource) Read(ctx context.Context, req resource.ReadRequest, re
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	if state.ID.IsNull() {
+		resp.State.RemoveResource(ctx)
+		return
+	}
 
 	state.RebootTrigger = priorRebootTrigger
 	state.Timeouts = priorTimeouts
