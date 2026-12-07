@@ -36,10 +36,10 @@ git tag --sort=-version:refname | head -n 10
 ```
 
 Choose the next semantic version. For example, if the latest published version
-is `v1.2.0`, the next patch version is:
+is `v1.3.0`, the next patch version is:
 
 ```text
-v1.2.1
+v1.3.1
 ```
 
 Do not reuse an existing version tag. Terraform Registry will not ingest the
@@ -70,11 +70,11 @@ before creating the tag.
 
 ## 3. Create and push the version tag
 
-Replace `v1.2.1` with the version you chose:
+Replace `v1.3.1` with the version you chose:
 
 ```bash
-git tag v1.2.1
-git push origin v1.2.1
+git tag v1.3.1
+git push origin v1.3.1
 ```
 
 Pushing the tag triggers the `Release` GitHub Actions workflow. The workflow
@@ -108,13 +108,13 @@ terraform-provider-velodb_<version>_SHA256SUMS.sig
 terraform-provider-velodb_<version>_manifest.json
 ```
 
-For `v1.2.1`, examples include:
+For `v1.3.1`, examples include:
 
 ```text
-terraform-provider-velodb_1.2.1_linux_amd64.zip
-terraform-provider-velodb_1.2.1_SHA256SUMS
-terraform-provider-velodb_1.2.1_SHA256SUMS.sig
-terraform-provider-velodb_1.2.1_manifest.json
+terraform-provider-velodb_1.3.1_linux_amd64.zip
+terraform-provider-velodb_1.3.1_SHA256SUMS
+terraform-provider-velodb_1.3.1_SHA256SUMS.sig
+terraform-provider-velodb_1.3.1_manifest.json
 ```
 
 Terraform Registry requires the zip archives, checksum file, detached GPG
@@ -151,7 +151,7 @@ terraform {
   required_providers {
     velodb = {
       source  = "velodb-dev/velodb"
-      version = "~> 1.2"
+      version = "~> 1.3"
     }
   }
 }
@@ -176,14 +176,14 @@ registry.terraform.io/velodb-dev/velodb
 For an exact version test, pin the new version:
 
 ```hcl
-version = "= 1.2.1"
+version = "= 1.3.1"
 ```
 
 ## Troubleshooting
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| The `Release` workflow did not start. | The tag was not pushed, the tag does not match `v*`, or GitHub Actions is disabled. | Push a tag such as `v1.2.1` and confirm Actions are enabled. |
+| The `Release` workflow did not start. | The tag was not pushed, the tag does not match `v*`, or GitHub Actions is disabled. | Push a tag such as `v1.3.1` and confirm Actions are enabled. |
 | The workflow cannot import the GPG key. | `GPG_PRIVATE_KEY` is incomplete, or `PASSPHRASE` is wrong. | Reconfigure the repository secrets with the matching private key and passphrase. |
 | The GitHub Release is missing assets. | GoReleaser failed or the workflow stopped before release upload. | Fix the workflow failure on `main`, then publish a new version tag. |
 | Terraform Registry rejects the release signature. | The GPG public key in Terraform Registry does not match the private key used by GitHub Actions. | Add the matching public key to the `velodb-dev` namespace in Terraform Registry. |

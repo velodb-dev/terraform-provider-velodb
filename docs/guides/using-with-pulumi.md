@@ -65,7 +65,7 @@ go 1.24.0
 
 require (
     github.com/pulumi/pulumi-terraform-bridge/v3 v3.132.0
-    github.com/velodb-dev/terraform-provider-velodb v1.2.0
+    github.com/velodb-dev/terraform-provider-velodb v1.3.0
 )
 
 // Pulumi's fork of terraform-plugin-sdk is required transitively.
