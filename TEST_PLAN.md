@@ -25,7 +25,7 @@ API and the provider's own request/response tests.
 1. `go test ./...`
 2. `go install .`
 3. `terraform -chdir=test/sandbox/phase1 validate -no-color` with a dev override
-   for `velodb/velodb`.
+   for `velodb-dev/velodb`.
 4. `bash test/sandbox/scripts/phase7.sh` with the same dev override.
 
 ## Live Sandbox Phases

@@ -21,7 +21,7 @@ echo "Importing warehouse=$WH_ID cluster=$CL_ID warehouse_name=$WH_NAME cluster_
 cat > "$PHASE6_DIR/main.tf" <<HCL
 terraform {
   required_providers {
-    velodb = { source = "velodb/velodb" }
+    velodb = { source = "velodb-dev/velodb" }
   }
 }
 

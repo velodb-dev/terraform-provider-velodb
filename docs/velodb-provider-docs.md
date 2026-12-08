@@ -37,8 +37,8 @@ export VELODB_HOST='api.velodb.cloud'
 terraform {
   required_providers {
     velodb = {
-      source  = "velodb/velodb"
-      version = "~> 1.2"
+      source  = "velodb-dev/velodb"
+      version = "~> 1.3"
     }
   }
 }

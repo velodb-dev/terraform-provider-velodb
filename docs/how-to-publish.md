@@ -9,20 +9,20 @@ description: |-
 # How to publish the next VeloDB provider version
 
 This guide describes the routine release process for
-`velodb/terraform-provider-velodb` after the one-time setup is already in place.
+`velodb-dev/terraform-provider-velodb` after the one-time setup is already in place.
 
-The repository already has:
+Routine releases require the following setup:
 
 - `terraform-registry-manifest.json`
 - `.goreleaser.yml`
 - `.github/workflows/release.yml`
 - GitHub Actions secrets `GPG_PRIVATE_KEY` and `PASSPHRASE`
-- A matching GPG public key registered in Terraform Registry for the `velodb`
+- A matching GPG public key registered in Terraform Registry for the `velodb-dev`
   namespace
-- The provider published at `registry.terraform.io/velodb/velodb`
+- The provider published at `registry.terraform.io/velodb-dev/velodb`
 
 If the GitHub Actions secrets are missing, expired, or need to be rotated,
-contact the repository administrator: GitHub ID `morningman`.
+contact an owner of the `velodb-dev` GitHub organization.
 
 Use this guide when publishing the next provider version.
 
@@ -36,10 +36,10 @@ git tag --sort=-version:refname | head -n 10
 ```
 
 Choose the next semantic version. For example, if the latest published version
-is `v1.1.5`, the next patch version is:
+is `v1.3.0`, the next patch version is:
 
 ```text
-v1.1.6
+v1.3.1
 ```
 
 Do not reuse an existing version tag. Terraform Registry will not ingest the
@@ -70,11 +70,11 @@ before creating the tag.
 
 ## 3. Create and push the version tag
 
-Replace `v1.1.6` with the version you chose:
+Replace `v1.3.1` with the version you chose:
 
 ```bash
-git tag v1.1.6
-git push origin v1.1.6
+git tag v1.3.1
+git push origin v1.3.1
 ```
 
 Pushing the tag triggers the `Release` GitHub Actions workflow. The workflow
@@ -108,13 +108,13 @@ terraform-provider-velodb_<version>_SHA256SUMS.sig
 terraform-provider-velodb_<version>_manifest.json
 ```
 
-For `v1.1.6`, examples include:
+For `v1.3.1`, examples include:
 
 ```text
-terraform-provider-velodb_1.1.6_linux_amd64.zip
-terraform-provider-velodb_1.1.6_SHA256SUMS
-terraform-provider-velodb_1.1.6_SHA256SUMS.sig
-terraform-provider-velodb_1.1.6_manifest.json
+terraform-provider-velodb_1.3.1_linux_amd64.zip
+terraform-provider-velodb_1.3.1_SHA256SUMS
+terraform-provider-velodb_1.3.1_SHA256SUMS.sig
+terraform-provider-velodb_1.3.1_manifest.json
 ```
 
 Terraform Registry requires the zip archives, checksum file, detached GPG
@@ -126,7 +126,7 @@ Terraform Registry receives new versions from the GitHub release webhook. Wait a
 few minutes, then open:
 
 ```text
-https://registry.terraform.io/providers/velodb/velodb/latest
+https://registry.terraform.io/providers/velodb-dev/velodb/latest
 ```
 
 Confirm that the latest version is the version you just published.
@@ -150,8 +150,8 @@ Create `main.tf`:
 terraform {
   required_providers {
     velodb = {
-      source  = "velodb/velodb"
-      version = "~> 1.2"
+      source  = "velodb-dev/velodb"
+      version = "~> 1.3"
     }
   }
 }
@@ -170,22 +170,22 @@ terraform init
 The command should download the provider from:
 
 ```text
-registry.terraform.io/velodb/velodb
+registry.terraform.io/velodb-dev/velodb
 ```
 
 For an exact version test, pin the new version:
 
 ```hcl
-version = "= 1.1.6"
+version = "= 1.3.1"
 ```
 
 ## Troubleshooting
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| The `Release` workflow did not start. | The tag was not pushed, the tag does not match `v*`, or GitHub Actions is disabled. | Push a tag such as `v1.1.6` and confirm Actions are enabled. |
+| The `Release` workflow did not start. | The tag was not pushed, the tag does not match `v*`, or GitHub Actions is disabled. | Push a tag such as `v1.3.1` and confirm Actions are enabled. |
 | The workflow cannot import the GPG key. | `GPG_PRIVATE_KEY` is incomplete, or `PASSPHRASE` is wrong. | Reconfigure the repository secrets with the matching private key and passphrase. |
 | The GitHub Release is missing assets. | GoReleaser failed or the workflow stopped before release upload. | Fix the workflow failure on `main`, then publish a new version tag. |
-| Terraform Registry rejects the release signature. | The GPG public key in Terraform Registry does not match the private key used by GitHub Actions. | Add the matching public key to the `velodb` namespace in Terraform Registry. |
+| Terraform Registry rejects the release signature. | The GPG public key in Terraform Registry does not match the private key used by GitHub Actions. | Add the matching public key to the `velodb-dev` namespace in Terraform Registry. |
 | Terraform Registry does not show the new version. | The GitHub release webhook did not ingest the version, or required assets are missing. | Confirm the release assets, then use the Registry provider settings to resync. |
 | `terraform init` reports a protocol mismatch. | The Registry manifest has the wrong protocol version. | Keep `metadata.protocol_versions` set to `["6.0"]`. |

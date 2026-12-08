@@ -23,7 +23,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 
-	"github.com/velodb/terraform-provider-velodb/internal/client"
+	"github.com/velodb-dev/terraform-provider-velodb/internal/client"
 )
 
 var (
@@ -390,6 +390,10 @@ func (r *ClusterResource) Read(ctx context.Context, req resource.ReadRequest, re
 
 	r.readClusterIntoState(ctx, state.WarehouseID.ValueString(), state.ID.ValueString(), &state, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
+		return
+	}
+	if state.ID.IsNull() {
+		resp.State.RemoveResource(ctx)
 		return
 	}
 

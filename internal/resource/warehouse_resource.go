@@ -22,8 +22,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/velodb/terraform-provider-velodb/internal/client"
-	"github.com/velodb/terraform-provider-velodb/internal/validation"
+	"github.com/velodb-dev/terraform-provider-velodb/internal/client"
+	"github.com/velodb-dev/terraform-provider-velodb/internal/validation"
 )
 
 var (
@@ -906,11 +906,14 @@ func (r *WarehouseResource) Read(ctx context.Context, req resource.ReadRequest, 
 		return
 	}
 
-	if !state.ID.IsNull() {
-		r.readInitialCapacity(ctx, &state, &resp.Diagnostics)
-		if resp.Diagnostics.HasError() {
-			return
-		}
+	if state.ID.IsNull() {
+		resp.State.RemoveResource(ctx)
+		return
+	}
+
+	r.readInitialCapacity(ctx, &state, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
 	}
 
 	state.AdminPassword = priorPassword

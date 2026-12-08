@@ -5,7 +5,7 @@ The provider docs live in `docs/` as Markdown. `mkdocs.yml` configures MkDocs (M
 ## One-time setup
 
 1. Log into the [Cloudflare dashboard](https://dash.cloudflare.com/) → **Workers & Pages** → **Create** → **Pages** → **Connect to Git**
-2. Select the `velodb/terraform-provider-velodb` repository
+2. Select the `velodb-dev/terraform-provider-velodb` repository
 3. Configure the build:
 
    | Setting | Value |

@@ -75,7 +75,7 @@ AP_DIR=$(mktemp -d -t tfmig-phase5-autopause-XXXXXX)
   cat > main.tf <<'HCL'
 terraform {
   required_providers {
-    velodb = { source = "velodb/velodb" }
+    velodb = { source = "velodb-dev/velodb" }
   }
 }
 

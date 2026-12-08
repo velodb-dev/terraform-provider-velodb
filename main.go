@@ -6,7 +6,7 @@ import (
 	"log"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
-	"github.com/velodb/terraform-provider-velodb/internal/provider"
+	"github.com/velodb-dev/terraform-provider-velodb/internal/provider"
 )
 
 var version = "dev"
@@ -17,7 +17,7 @@ func main() {
 	flag.Parse()
 
 	opts := providerserver.ServeOpts{
-		Address: "registry.terraform.io/velodb/velodb",
+		Address: "registry.terraform.io/velodb-dev/velodb",
 		Debug:   debug,
 	}
 

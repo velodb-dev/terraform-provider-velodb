@@ -7,8 +7,8 @@ terraform {
       version = ">= 6.24.0"
     }
     velodb = {
-      source  = "velodb/velodb"
-      version = ">= 1.2.0"
+      source  = "velodb-dev/velodb"
+      version = ">= 1.3.0"
     }
   }
 }
