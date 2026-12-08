@@ -471,6 +471,11 @@ func TestGetWarehouseFallsBackToListWhenDetailNotFound(t *testing.T) {
 		wh.DeploymentMode = "BYOC"
 		wh.CloudProvider = "aws"
 		wh.Region = "us-east-1"
+		enabled, disabled, keyID := true, false, int64(42)
+		wh.EnableMysqlSsl = &enabled
+		wh.EnableHttpSsl = &disabled
+		wh.EnableTde = &enabled
+		wh.TdeEncryptionKeyId = &keyID
 		jsonResponse(t, w, 200, PageResponse[WarehouseItem]{
 			Success:   true,
 			RequestID: "req-list-fallback",
@@ -490,6 +495,12 @@ func TestGetWarehouseFallsBackToListWhenDetailNotFound(t *testing.T) {
 	}
 	if wh.DeploymentMode != "BYOC" {
 		t.Fatalf("expected BYOC deployment mode, got %q", wh.DeploymentMode)
+	}
+	if wh.EnableMysqlSsl == nil || !*wh.EnableMysqlSsl ||
+		wh.EnableHttpSsl == nil || *wh.EnableHttpSsl ||
+		wh.EnableTde == nil || !*wh.EnableTde ||
+		wh.TdeEncryptionKeyId == nil || *wh.TdeEncryptionKeyId != 42 {
+		t.Fatalf("unexpected security values in fallback response: %+v", wh)
 	}
 }
 

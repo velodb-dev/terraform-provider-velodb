@@ -82,8 +82,9 @@ type WarehouseResourceModel struct {
 	InitialCapacityAdopted types.Bool   `tfsdk:"initial_cluster_capacity_adopted"`
 	TdeEncryptionKeyId     types.Int64  `tfsdk:"tde_encryption_key_id"`
 	EbsEncryptionKeyId     types.Int64  `tfsdk:"ebs_encryption_key_id"`
-	EnableTls              types.Bool   `tfsdk:"enable_tls"`
-	EnableHttps            types.Bool   `tfsdk:"enable_https"`
+	EnableTde              types.Bool   `tfsdk:"enable_tde"`
+	EnableMysqlSsl         types.Bool   `tfsdk:"enable_mysql_ssl"`
+	EnableHttpSsl          types.Bool   `tfsdk:"enable_http_ssl"`
 }
 
 type InitialClusterModel struct {
@@ -370,13 +371,20 @@ func (r *WarehouseResource) Schema(ctx context.Context, _ resource.SchemaRequest
 					int64validator.AtLeast(1),
 				},
 			},
-			"enable_tls": schema.BoolAttribute{
+			"enable_mysql_ssl": schema.BoolAttribute{
 				Description: "MySQL/JDBC TLS switch",
 				Optional:    true,
+				Computed:    true,
 			},
-			"enable_https": schema.BoolAttribute{
+			"enable_http_ssl": schema.BoolAttribute{
 				Description: "HTTP webserver HTTPS switch",
 				Optional:    true,
+				Computed:    true,
+			},
+			"enable_tde": schema.BoolAttribute{
+				Description: "Whether TDE is enabled. Configurable when creating a SaaS warehouse.",
+				Optional:    true,
+				Computed:    true,
 			},
 		},
 		Blocks: map[string]schema.Block{
@@ -504,6 +512,12 @@ func (r *WarehouseResource) Schema(ctx context.Context, _ resource.SchemaRequest
 }
 
 func (r *WarehouseResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var deploymentMode types.String
+	var enableTde types.Bool
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("deployment_mode"), &deploymentMode)...)
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("enable_tde"), &enableTde)...)
+	validateWarehouseTDE(deploymentMode.ValueString(), enableTde, &resp.Diagnostics)
+
 	var coreVersionID types.Int64
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("core_version_id"), &coreVersionID)...)
 	var coreVersion types.String
@@ -559,6 +573,15 @@ func (r *WarehouseResource) ModifyPlan(ctx context.Context, req resource.ModifyP
 		var plan, state WarehouseResourceModel
 		resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 		resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		var config WarehouseResourceModel
+		resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		validateWarehouseSecurityEdits(config, state, &resp.Diagnostics)
 		if resp.Diagnostics.HasError() {
 			return
 		}
@@ -670,6 +693,7 @@ func (r *WarehouseResource) Create(ctx context.Context, req resource.CreateReque
 		return
 	}
 
+	validateWarehouseTDE(plan.DeploymentMode.ValueString(), plan.EnableTde, &resp.Diagnostics)
 	validateWarehouseCreation(&resp.Diagnostics, &plan, false)
 	if resp.Diagnostics.HasError() {
 		return
@@ -707,8 +731,9 @@ func (r *WarehouseResource) Create(ctx context.Context, req resource.CreateReque
 	setOptionalInt64(&createReq.TdeEncryptionKeyId, plan.TdeEncryptionKeyId)
 	setOptionalInt64(&createReq.EbsEncryptionKeyId, plan.EbsEncryptionKeyId)
 	setLowerCaseMode(&createReq.LowerCaseMode, plan.TableNameCaseSensitive)
-	setOptionalBool(&createReq.EnableTls, plan.EnableTls)
-	setOptionalBool(&createReq.EnableHttps, plan.EnableHttps)
+	setOptionalBool(&createReq.EnableTde, plan.EnableTde)
+	setOptionalBool(&createReq.EnableMysqlSsl, plan.EnableMysqlSsl)
+	setOptionalBool(&createReq.EnableHttpSsl, plan.EnableHttpSsl)
 	// Initial cluster
 	if !plan.InitialCluster.IsNull() && !plan.InitialCluster.IsUnknown() {
 		var clusters []InitialClusterModel
@@ -906,6 +931,13 @@ func (r *WarehouseResource) Update(ctx context.Context, req resource.UpdateReque
 		return
 	}
 
+	// Expressions that were unknown at plan time can resolve before apply.
+	validateWarehouseSecurityEdits(plan, state, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		resp.State = req.State
+		return
+	}
+
 	updateTimeout, diags := plan.Timeouts.Update(ctx, 15*time.Minute)
 	resp.Diagnostics.Append(diags...)
 	if resp.Diagnostics.HasError() {
@@ -1024,6 +1056,15 @@ func (r *WarehouseResource) Update(ctx context.Context, req resource.UpdateReque
 	}
 
 	// Read back state, preserving plan values for write-only/config-only fields
+	if plan.EnableMysqlSsl.IsUnknown() {
+		plan.EnableMysqlSsl = state.EnableMysqlSsl
+	}
+	if plan.EnableHttpSsl.IsUnknown() {
+		plan.EnableHttpSsl = state.EnableHttpSsl
+	}
+	if plan.EnableTde.IsUnknown() {
+		plan.EnableTde = state.EnableTde
+	}
 	r.readWarehouseIntoState(ctx, warehouseID, &plan, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
@@ -1153,6 +1194,45 @@ func (r *WarehouseResource) createdWarehouseInitialClusterID(ctx context.Context
 	return id, nil
 }
 
+func validateWarehouseTDE(deploymentMode string, enableTde types.Bool, diags *diag.Diagnostics) {
+	if normalizeDeploymentMode(deploymentMode) == "BYOC" && !enableTde.IsNull() && !enableTde.IsUnknown() {
+		diags.AddAttributeError(path.Root("enable_tde"), "TDE switch is SaaS only",
+			"Omit enable_tde for BYOC warehouses. Use tde_encryption_key_id to enable TDE for a BYOC Advanced warehouse.")
+	}
+}
+
+func validateWarehouseSecurityEdits(desired, state WarehouseResourceModel, diags *diag.Diagnostics) {
+	for _, setting := range []struct {
+		name    string
+		desired attr.Value
+		current attr.Value
+	}{
+		{"enable_mysql_ssl", desired.EnableMysqlSsl, state.EnableMysqlSsl},
+		{"enable_http_ssl", desired.EnableHttpSsl, state.EnableHttpSsl},
+		{"enable_tde", desired.EnableTde, state.EnableTde},
+	} {
+		if setting.desired.IsNull() || setting.desired.IsUnknown() || setting.desired.Equal(setting.current) {
+			continue
+		}
+		diags.AddAttributeError(path.Root(setting.name), "Warehouse setting can only be configured at creation",
+			fmt.Sprintf("Remove %s from the configuration or set it to the value already recorded for this warehouse.", setting.name))
+	}
+}
+
+func (state *WarehouseResourceModel) readSecuritySettings(wh *client.WarehouseItem) {
+	state.EnableMysqlSsl = warehouseSecurityBool(wh.EnableMysqlSsl, state.EnableMysqlSsl)
+	state.EnableHttpSsl = warehouseSecurityBool(wh.EnableHttpSsl, state.EnableHttpSsl)
+	state.EnableTde = warehouseSecurityBool(wh.EnableTde, state.EnableTde)
+	state.TdeEncryptionKeyId = warehouseAssociationID(wh.TdeEncryptionKeyId, state.TdeEncryptionKeyId)
+}
+
+func warehouseSecurityBool(value *bool, prior types.Bool) types.Bool {
+	if value != nil || prior.IsUnknown() {
+		return types.BoolPointerValue(value)
+	}
+	return prior
+}
+
 func (r *WarehouseResource) readWarehouseIntoState(ctx context.Context, warehouseID string, state *WarehouseResourceModel, diags *diag.Diagnostics) {
 	wh, err := r.client.GetWarehouse(ctx, warehouseID)
 	if err != nil {
@@ -1178,7 +1258,7 @@ func (r *WarehouseResource) readWarehouseIntoState(ctx context.Context, warehous
 	// Older backends omit these associations; retain known bindings in that case.
 	state.CredentialID = warehouseAssociationID(wh.CredentialID, state.CredentialID)
 	state.NetworkConfigID = warehouseAssociationID(wh.NetworkConfigID, state.NetworkConfigID)
-	state.TdeEncryptionKeyId = types.Int64PointerValue(wh.TdeEncryptionKeyId)
+	state.readSecuritySettings(wh)
 	state.EbsEncryptionKeyId = types.Int64PointerValue(wh.EbsEncryptionKeyId)
 	if wh.LowerCaseMode != nil {
 		switch *wh.LowerCaseMode {
