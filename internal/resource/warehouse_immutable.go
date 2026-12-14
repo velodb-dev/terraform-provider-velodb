@@ -62,6 +62,25 @@ func (m warehouseImmutableInt64) PlanModifyInt64(_ context.Context, req planmodi
 	rejectWarehouseInfrastructureChange(&resp.Diagnostics, req.Path, req.PlanValue, req.StateValue)
 }
 
+type warehouseImmutableTDEKey struct{}
+
+func (warehouseImmutableTDEKey) Description(context.Context) string {
+	return "Reject changes to the warehouse TDE key."
+}
+func (m warehouseImmutableTDEKey) MarkdownDescription(ctx context.Context) string {
+	return m.Description(ctx)
+}
+func (warehouseImmutableTDEKey) PlanModifyNumber(_ context.Context, req planmodifier.NumberRequest, resp *planmodifier.NumberResponse) {
+	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+		return
+	}
+	if req.ConfigValue.IsNull() {
+		resp.PlanValue = req.StateValue
+		return
+	}
+	rejectWarehouseInfrastructureChange(&resp.Diagnostics, req.Path, req.PlanValue, req.StateValue)
+}
+
 // PlanModifyBool rejects changes to create-only settings without replacing the warehouse.
 type warehouseImmutableBool struct{}
 

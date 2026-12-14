@@ -16,7 +16,9 @@ encryption key. A registered key is referenced by ID from `velodb_warehouse`:
   warehouse's EBS volumes.
 
 A single key may enable both uses, or you can register separate keys per use. At
-least one of `use_tde` or `use_ebs` must be `true`.
+least one of `use_tde` or `use_ebs` must be `true`. When these values come from
+another resource, Terraform allows planning and checks the resolved values
+before registering the key.
 
 The KMS key policy must grant VeloDB the access it requires. Generate the correct
 key policy with the [`velodb_aws_kms_key_policy`](../data-sources/aws_kms_key_policy.md)

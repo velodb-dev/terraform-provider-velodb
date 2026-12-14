@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/big"
 	"regexp"
 	"strings"
 	"time"
@@ -80,7 +81,7 @@ type WarehouseResourceModel struct {
 	ByocSetup              types.List   `tfsdk:"byoc_setup"`
 	InitialClusterID       types.String `tfsdk:"initial_cluster_id"`
 	InitialCapacityAdopted types.Bool   `tfsdk:"initial_cluster_capacity_adopted"`
-	TdeEncryptionKeyId     types.Int64  `tfsdk:"tde_encryption_key_id"`
+	TdeEncryptionKeyId     types.Number `tfsdk:"tde_encryption_key_id"`
 	EbsEncryptionKeyId     types.Int64  `tfsdk:"ebs_encryption_key_id"`
 	EnableTde              types.Bool   `tfsdk:"enable_tde"`
 	EnableMysqlSsl         types.Bool   `tfsdk:"enable_mysql_ssl"`
@@ -349,15 +350,12 @@ func (r *WarehouseResource) Schema(ctx context.Context, _ resource.SchemaRequest
 					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
-			"tde_encryption_key_id": schema.Int64Attribute{
-				Description: "Registered customer key ID for transparent data encryption (TDE) of BYOC Advanced warehouse data. Create the key with velodb_encryption_key (use_tde = true). Cannot be changed after creation. Omit to retain the existing API-reported key.",
+			"tde_encryption_key_id": schema.NumberAttribute{
+				Description: "Registered customer key ID for transparent data encryption (TDE) of BYOC Advanced warehouse data. Supply a positive whole number. Create the key with velodb_encryption_key (use_tde = true). Cannot be changed after creation. Omit to retain the existing API-reported key.",
 				Optional:    true,
 				Computed:    true,
-				PlanModifiers: []planmodifier.Int64{
-					warehouseImmutableInt64{encryption: true},
-				},
-				Validators: []validator.Int64{
-					int64validator.AtLeast(1),
+				PlanModifiers: []planmodifier.Number{
+					warehouseImmutableTDEKey{},
 				},
 			},
 			"ebs_encryption_key_id": schema.Int64Attribute{
@@ -518,11 +516,9 @@ func (r *WarehouseResource) ValidateConfig(ctx context.Context, req resource.Val
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("enable_tde"), &enableTde)...)
 	validateWarehouseTDE(deploymentMode.ValueString(), enableTde, &resp.Diagnostics)
 
-	var setupMode types.String
-	var keyID types.Int64
-	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("setup_mode"), &setupMode)...)
+	var keyID types.Number
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("tde_encryption_key_id"), &keyID)...)
-	validateWarehouseTDEKey(deploymentMode, setupMode, keyID, &resp.Diagnostics)
+	validateWarehouseTDEKey(deploymentMode, types.StringNull(), keyID, false, &resp.Diagnostics)
 
 	var coreVersionID types.Int64
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("core_version_id"), &coreVersionID)...)
@@ -656,6 +652,10 @@ func (r *WarehouseResource) ModifyPlan(ctx context.Context, req resource.ModifyP
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	validateWarehouseTDEKey(plan.DeploymentMode, plan.SetupMode, plan.TdeEncryptionKeyId, true, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	validateWarehouseCreation(&resp.Diagnostics, &plan, true)
 	var configuredInitial types.List
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("initial_cluster"), &configuredInitial)...)
@@ -700,6 +700,10 @@ func (r *WarehouseResource) Create(ctx context.Context, req resource.CreateReque
 	}
 
 	validateWarehouseTDE(plan.DeploymentMode.ValueString(), plan.EnableTde, &resp.Diagnostics)
+	tdeKeyID := validateWarehouseTDEKey(plan.DeploymentMode, plan.SetupMode, plan.TdeEncryptionKeyId, true, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	validateWarehouseCreation(&resp.Diagnostics, &plan, false)
 	if resp.Diagnostics.HasError() {
 		return
@@ -734,7 +738,7 @@ func (r *WarehouseResource) Create(ctx context.Context, req resource.CreateReque
 	setOptionalInt64(&createReq.CredentialID, plan.CredentialID)
 	setOptionalInt64(&createReq.NetworkConfigID, plan.NetworkConfigID)
 	setOptionalString(&createReq.AdminPassword, plan.AdminPassword)
-	setOptionalInt64(&createReq.TdeEncryptionKeyId, plan.TdeEncryptionKeyId)
+	createReq.TdeEncryptionKeyId = tdeKeyID
 	setOptionalInt64(&createReq.EbsEncryptionKeyId, plan.EbsEncryptionKeyId)
 	setLowerCaseMode(&createReq.LowerCaseMode, plan.TableNameCaseSensitive)
 	setOptionalBool(&createReq.EnableTde, plan.EnableTde)
@@ -1229,7 +1233,11 @@ func (state *WarehouseResourceModel) readSecuritySettings(wh *client.WarehouseIt
 	state.EnableMysqlSsl = warehouseSecurityBool(wh.EnableMysqlSsl, state.EnableMysqlSsl)
 	state.EnableHttpSsl = warehouseSecurityBool(wh.EnableHttpSsl, state.EnableHttpSsl)
 	state.EnableTde = warehouseSecurityBool(wh.EnableTde, state.EnableTde)
-	state.TdeEncryptionKeyId = warehouseAssociationID(wh.TdeEncryptionKeyId, state.TdeEncryptionKeyId)
+	if wh.TdeEncryptionKeyId != nil {
+		state.TdeEncryptionKeyId = types.NumberValue(new(big.Float).SetInt64(*wh.TdeEncryptionKeyId))
+	} else if state.TdeEncryptionKeyId.IsUnknown() {
+		state.TdeEncryptionKeyId = types.NumberNull()
+	}
 }
 
 func warehouseSecurityBool(value *bool, prior types.Bool) types.Bool {
