@@ -352,7 +352,7 @@ To destroy the initial cluster later:
 - `enable_tde` (Boolean) Enable TDE at SaaS warehouse creation. Reported for BYOC when the API returns it.
 - `initial_cluster` (Block List, Max: 1) Initial cluster created together with the warehouse. Capacity is managed after creation through the saved initial_cluster_id. Omit after warehouse import. Remove this block before transferring management to a separate velodb_cluster resource. (see [below for nested schema](#nestedblock--initial_cluster))
 - `network_config_id` (Number) Registered network configuration ID for advanced AWS BYOC. Read from the API when available. Changes are rejected; omission retains the existing binding.
-- `tde_encryption_key_id` (Number) Registered encryption key ID used for transparent data encryption (TDE) of warehouse data. Create the key with `velodb_encryption_key` (`use_tde = true`). Changes after creation are rejected.
+- `tde_encryption_key_id` (Number) Registered customer key ID for transparent data encryption (TDE) of BYOC Advanced warehouse data. Create the key with `velodb_encryption_key` (`use_tde = true`). Changes after creation are rejected.
 - `tags` (Map of String) Warehouse tags as key/value pairs. Create-only: the management API accepts tags only at creation and does not return or update them, so changing tags after creation is rejected.
 - `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 - `vpc_mode` (String) VPC consistency hint for Template mode: `existing` or `new`. Changes after creation are rejected.
