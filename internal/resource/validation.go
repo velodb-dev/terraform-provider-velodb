@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"fmt"
+	"math/big"
 	"strconv"
 	"strings"
 
@@ -219,9 +220,15 @@ func normalizeDeploymentMode(mode string) string {
 	return mode
 }
 
-func validateWarehouseTDEKey(deploymentMode, setupMode types.String, keyID types.Int64, diags *diag.Diagnostics) {
+func validateWarehouseTDEKey(deploymentMode, setupMode types.String, keyID types.Number, creating bool, diags *diag.Diagnostics) *int64 {
 	if keyID.IsNull() || keyID.IsUnknown() {
-		return
+		return nil
+	}
+	id, accuracy := keyID.ValueBigFloat().Int64()
+	if accuracy != big.Exact || id <= 0 {
+		diags.AddAttributeError(path.Root("tde_encryption_key_id"), "Invalid TDE encryption key ID",
+			"tde_encryption_key_id must be a positive whole number no greater than 9223372036854775807.")
+		return nil
 	}
 
 	switch normalizeDeploymentMode(deploymentMode.ValueString()) {
@@ -229,16 +236,15 @@ func validateWarehouseTDEKey(deploymentMode, setupMode types.String, keyID types
 		diags.AddAttributeError(path.Root("tde_encryption_key_id"), "Customer TDE key is unavailable for SaaS",
 			"Omit tde_encryption_key_id. Set enable_tde to true to enable TDE for a SaaS warehouse.")
 	case "BYOC":
-		if !setupMode.IsUnknown() && setupMode.ValueString() != "advanced" {
+		if creating && !setupMode.IsUnknown() && setupMode.ValueString() != "advanced" {
 			diags.AddAttributeError(path.Root("tde_encryption_key_id"), "Customer TDE key requires BYOC Advanced",
 				"Set setup_mode to advanced to use a registered customer TDE key, or omit tde_encryption_key_id.")
 		}
 	}
+	return &id
 }
 
 func validateWarehouseCreation(diags *diag.Diagnostics, plan *WarehouseResourceModel, allowUnknown bool) {
-	validateWarehouseTDEKey(plan.DeploymentMode, plan.SetupMode, plan.TdeEncryptionKeyId, diags)
-
 	missingString := func(value types.String) bool {
 		return value.IsNull() || (!allowUnknown && value.IsUnknown())
 	}

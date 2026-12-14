@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"math/big"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -122,7 +123,7 @@ func TestWarehouseReadSecuritySettings(t *testing.T) {
 	state.readSecuritySettings(&wh)
 	state.readSecuritySettings(&client.WarehouseItem{})
 	if state.EnableMysqlSsl != types.BoolValue(true) || state.EnableHttpSsl != types.BoolValue(false) ||
-		state.EnableTde != types.BoolValue(false) || state.TdeEncryptionKeyId != types.Int64Value(42) {
+		state.EnableTde != types.BoolValue(false) || !state.TdeEncryptionKeyId.Equal(types.NumberValue(big.NewFloat(42))) {
 		t.Fatalf("unexpected security state after reported and omitted values: %#v", state)
 	}
 
@@ -134,7 +135,7 @@ func TestWarehouseReadSecuritySettings(t *testing.T) {
 
 	planned := WarehouseResourceModel{
 		EnableMysqlSsl: types.BoolUnknown(), EnableHttpSsl: types.BoolUnknown(),
-		EnableTde: types.BoolUnknown(), TdeEncryptionKeyId: types.Int64Unknown(),
+		EnableTde: types.BoolUnknown(), TdeEncryptionKeyId: types.NumberUnknown(),
 	}
 	planned.readSecuritySettings(&client.WarehouseItem{})
 	if !planned.EnableMysqlSsl.IsNull() || !planned.EnableHttpSsl.IsNull() || !planned.EnableTde.IsNull() || !planned.TdeEncryptionKeyId.IsNull() {

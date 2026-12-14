@@ -123,12 +123,18 @@ func (r *EncryptionKeyResource) ValidateConfig(ctx context.Context, req resource
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	// Treat null as false; both false is invalid.
-	if !config.UseTDE.ValueBool() && !config.UseEBS.ValueBool() {
-		resp.Diagnostics.AddError(
-			"Encryption key has no use",
-			"At least one of use_tde or use_ebs must be true.",
-		)
+	validateEncryptionKeyUses(config.UseTDE, config.UseEBS, true, &resp.Diagnostics)
+}
+
+func validateEncryptionKeyUses(useTDE, useEBS types.Bool, allowUnknown bool, diags *diag.Diagnostics) {
+	if useTDE.IsUnknown() || useEBS.IsUnknown() {
+		if !allowUnknown {
+			diags.AddError("Encryption key usage is unknown", "Resolve use_tde and use_ebs before registering the encryption key.")
+		}
+		return
+	}
+	if !useTDE.ValueBool() && !useEBS.ValueBool() {
+		diags.AddError("Encryption key has no use", "At least one of use_tde or use_ebs must be true.")
 	}
 }
 
@@ -147,6 +153,11 @@ func (r *EncryptionKeyResource) Configure(_ context.Context, req resource.Config
 func (r *EncryptionKeyResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var plan EncryptionKeyResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	validateEncryptionKeyUses(plan.UseTDE, plan.UseEBS, false, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
