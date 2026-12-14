@@ -350,7 +350,7 @@ func (r *WarehouseResource) Schema(ctx context.Context, _ resource.SchemaRequest
 				},
 			},
 			"tde_encryption_key_id": schema.Int64Attribute{
-				Description: "Registered encryption key ID used for transparent data encryption (TDE) of warehouse data. Create the key with velodb_encryption_key (use_tde = true). Cannot be changed after creation. Omit to retain the existing API-reported key.",
+				Description: "Registered customer key ID for transparent data encryption (TDE) of BYOC Advanced warehouse data. Create the key with velodb_encryption_key (use_tde = true). Cannot be changed after creation. Omit to retain the existing API-reported key.",
 				Optional:    true,
 				Computed:    true,
 				PlanModifiers: []planmodifier.Int64{
@@ -517,6 +517,12 @@ func (r *WarehouseResource) ValidateConfig(ctx context.Context, req resource.Val
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("deployment_mode"), &deploymentMode)...)
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("enable_tde"), &enableTde)...)
 	validateWarehouseTDE(deploymentMode.ValueString(), enableTde, &resp.Diagnostics)
+
+	var setupMode types.String
+	var keyID types.Int64
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("setup_mode"), &setupMode)...)
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("tde_encryption_key_id"), &keyID)...)
+	validateWarehouseTDEKey(deploymentMode, setupMode, keyID, &resp.Diagnostics)
 
 	var coreVersionID types.Int64
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("core_version_id"), &coreVersionID)...)

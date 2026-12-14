@@ -1512,7 +1512,6 @@ resource "velodb_warehouse" "test" {
 	for _, edit := range []struct{ old, next string }{
 		{`region = "us-east-1"`, `region = "us-west-2"`},
 		{`zone = "us-east-1a"`, `zone = "us-east-1b"`},
-		{`cloud_provider = "aws"`, "cloud_provider = \"aws\"\n tde_encryption_key_id = 42"},
 		{`cloud_provider = "aws"`, "cloud_provider = \"aws\"\n ebs_encryption_key_id = 42"},
 	} {
 		steps = append(steps, resource.TestStep{Config: strings.Replace(base, edit.old, edit.next, 1), PlanOnly: true, ExpectError: regexp.MustCompile("Warehouse infrastructure cannot be changed")})
@@ -1566,6 +1565,7 @@ resource "velodb_warehouse" "test" {
 `
 	steps := []resource.TestStep{{Config: base}}
 	for _, edit := range []struct{ old, next string }{
+		{`deployment_mode   = "BYOC"`, "deployment_mode = \"BYOC\"\n  tde_encryption_key_id = 42"},
 		{`"velodb-data"`, `"another-bucket"`},
 		{`"subnet-aaa"`, `"subnet-bbb"`},
 		{`"sg-123"`, `"sg-456"`},

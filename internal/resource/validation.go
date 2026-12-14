@@ -219,7 +219,26 @@ func normalizeDeploymentMode(mode string) string {
 	return mode
 }
 
+func validateWarehouseTDEKey(deploymentMode, setupMode types.String, keyID types.Int64, diags *diag.Diagnostics) {
+	if keyID.IsNull() || keyID.IsUnknown() {
+		return
+	}
+
+	switch normalizeDeploymentMode(deploymentMode.ValueString()) {
+	case "SaaS":
+		diags.AddAttributeError(path.Root("tde_encryption_key_id"), "Customer TDE key is unavailable for SaaS",
+			"Omit tde_encryption_key_id. Set enable_tde to true to enable TDE for a SaaS warehouse.")
+	case "BYOC":
+		if !setupMode.IsUnknown() && setupMode.ValueString() != "advanced" {
+			diags.AddAttributeError(path.Root("tde_encryption_key_id"), "Customer TDE key requires BYOC Advanced",
+				"Set setup_mode to advanced to use a registered customer TDE key, or omit tde_encryption_key_id.")
+		}
+	}
+}
+
 func validateWarehouseCreation(diags *diag.Diagnostics, plan *WarehouseResourceModel, allowUnknown bool) {
+	validateWarehouseTDEKey(plan.DeploymentMode, plan.SetupMode, plan.TdeEncryptionKeyId, diags)
+
 	missingString := func(value types.String) bool {
 		return value.IsNull() || (!allowUnknown && value.IsUnknown())
 	}
