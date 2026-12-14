@@ -174,6 +174,8 @@ resource "velodb_warehouse" "this" {
   admin_password            = var.admin_password
   core_version              = var.core_version
   table_name_case_sensitive = var.table_name_case_sensitive
+  enable_mysql_ssl          = var.enable_mysql_ssl
+  enable_http_ssl           = var.enable_http_ssl
   tags                      = local.tags
 
   tde_encryption_key_id = local.tde_encryption_enabled ? one(velodb_encryption_key.tde[*].id) : null

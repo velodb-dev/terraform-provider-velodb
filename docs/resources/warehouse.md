@@ -135,6 +135,24 @@ the provider fetches the actual running patch internally for validation.
 The legacy `core_version_id` input continues to accept numeric upgrade IDs.
 Do not combine it with `core_version`.
 
+## TLS and TDE
+
+On a supported engine version, `enable_mysql_ssl` secures MySQL and JDBC
+connections and `enable_http_ssl` secures the warehouse HTTP endpoint, including
+Stream Load. These inputs are independent. Set both to `true` if your
+organization requires TLS.
+
+For SaaS, set `enable_tde = true` to enable transparent data encryption,
+`false` to request disabled TDE, or omit it for the service default. For
+BYOC Advanced, leave `enable_tde` out of the configuration and use
+`tde_encryption_key_id` to select a registered customer key.
+
+These settings can be configured when creating a warehouse. Terraform reads
+the applied values during refresh and import, including TDE status for BYOC.
+If the API omits a field, Terraform retains its prior state value or leaves
+it unset on a fresh import. Explicit changes after creation produce a plan
+error without proposing replacement.
+
 ## Public Access Policy
 
 For `deployment_mode = "BYOC"`, you can set the initial public access policy at
@@ -329,6 +347,9 @@ To destroy the initial cluster later:
 - `setup_mode` (String) BYOC setup mode. Set to `advanced` for AWS custom-infrastructure creation. Guided/template setup is not supported. Changes after creation are rejected.
 - `credential_id` (Number) Registered credential configuration ID for advanced AWS BYOC. Read from the API when available. Changes are rejected; omission retains the existing binding.
 - `ebs_encryption_key_id` (Number) Registered encryption key ID used to encrypt the warehouse's EBS volumes. Create the key with `velodb_encryption_key` (`use_ebs = true`). Changes after creation are rejected.
+- `enable_http_ssl` (Boolean) Enable HTTPS for the warehouse HTTP endpoint at creation.
+- `enable_mysql_ssl` (Boolean) Enable TLS for MySQL and JDBC connections at creation.
+- `enable_tde` (Boolean) Enable TDE at SaaS warehouse creation. Reported for BYOC when the API returns it.
 - `initial_cluster` (Block List, Max: 1) Initial cluster created together with the warehouse. Capacity is managed after creation through the saved initial_cluster_id. Omit after warehouse import. Remove this block before transferring management to a separate velodb_cluster resource. (see [below for nested schema](#nestedblock--initial_cluster))
 - `network_config_id` (Number) Registered network configuration ID for advanced AWS BYOC. Read from the API when available. Changes are rejected; omission retains the existing binding.
 - `tde_encryption_key_id` (Number) Registered encryption key ID used for transparent data encryption (TDE) of warehouse data. Create the key with `velodb_encryption_key` (`use_tde = true`). Changes after creation are rejected.

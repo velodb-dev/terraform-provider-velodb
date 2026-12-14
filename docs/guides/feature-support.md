@@ -64,8 +64,9 @@ backend choose the latest patch. Upgrade by setting an exact target such as
 | Attribute | Creation | Update | Modes | Modules |
 |---|---|---|---|---|
 | `public_access_policy` | ✅ | ✅ In-place¹ | BYOC² | ✅ `public_access_policy` |
-| `enable_tls` | ✅ | 🚫 Create-only | Both | ❌ |
-| `enable_https` | ✅ | 🚫 Create-only | Both | ❌ |
+| `enable_mysql_ssl` | ✅ | 🚫 Create-only | Both | ✅ `enable_mysql_ssl` |
+| `enable_http_ssl` | ✅ | 🚫 Create-only | Both | ✅ `enable_http_ssl` |
+| `enable_tde` | ✅ SaaS | 🚫 Create-only | SaaS configuration; both readback | BYOC uses `tde_encryption_key_id` |
 
 ¹ The inline block updates the policy in place. Do not manage the same policy
 with the separate `velodb_warehouse_public_access_policy` resource.

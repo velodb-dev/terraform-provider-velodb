@@ -42,8 +42,9 @@ type CreateWarehouseRequest struct {
 	TdeEncryptionKeyId *int64                              `json:"tdeEncryptionKeyId,omitempty"`
 	EbsEncryptionKeyId *int64                              `json:"ebsEncryptionKeyId,omitempty"`
 	LowerCaseMode      *int                                `json:"lowerCaseMode,omitempty"`
-	EnableTls          *bool                               `json:"enableTls,omitempty"`
-	EnableHttps        *bool                               `json:"enableHttps,omitempty"`
+	EnableTde          *bool                               `json:"enableTde,omitempty"`
+	EnableMysqlSsl     *bool                               `json:"enableMysqlSsl,omitempty"`
+	EnableHttpSsl      *bool                               `json:"enableHttpSsl,omitempty"`
 }
 
 type InitialClusterRequest struct {
@@ -83,6 +84,9 @@ type ChangePasswordRequest struct {
 }
 
 type WarehouseItem struct {
+	EnableMysqlSsl             *bool                     `json:"enableMysqlSsl,omitempty"`
+	EnableHttpSsl              *bool                     `json:"enableHttpSsl,omitempty"`
+	EnableTde                  *bool                     `json:"enableTde,omitempty"`
 	WarehouseID                string                    `json:"warehouseId"`
 	Name                       string                    `json:"name"`
 	Status                     string                    `json:"status,omitempty"`

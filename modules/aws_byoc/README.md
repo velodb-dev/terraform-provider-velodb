@@ -226,6 +226,14 @@ does not verify bucket availability, ownership, permissions, or namespace.
 This module creates buckets in the shared global namespace, so names ending in
 `-an` (reserved for account regional namespaces) are also rejected.
 
+## Warehouse TLS and TDE
+
+To enable SQL TLS and HTTPS when creating a warehouse on a supported engine
+version, set `enable_mysql_ssl = true` and `enable_http_ssl = true`. These inputs are
+optional and changes after creation are rejected. For TDE, register a
+customer KMS key with the existing `create_tde_encryption_key` or
+`tde_kms_key_arn` input.
+
 ## Immutable warehouse infrastructure
 
 Once created, warehouse infrastructure inputs cannot be edited in place. The

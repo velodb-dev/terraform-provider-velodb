@@ -216,6 +216,18 @@ variable "core_version" {
   }
 }
 
+variable "enable_mysql_ssl" {
+  description = "Enable TLS for MySQL and JDBC at warehouse creation. Null leaves the service default."
+  type        = bool
+  default     = null
+}
+
+variable "enable_http_ssl" {
+  description = "Enable HTTPS for the warehouse HTTP endpoint at creation. Null leaves the service default."
+  type        = bool
+  default     = null
+}
+
 variable "table_name_case_sensitive" {
   description = "Whether warehouse table names are case-sensitive. Create-only; leave null to use the case-sensitive server default."
   type        = bool

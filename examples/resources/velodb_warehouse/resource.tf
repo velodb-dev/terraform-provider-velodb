@@ -43,6 +43,10 @@ resource "velodb_warehouse" "byoc" {
   # Creation accepts major.minor or major.minor.patch; upgrades use three parts.
   core_version = "26.1"
 
+  # Set both when the organization requires TLS.
+  enable_mysql_ssl = true
+  enable_http_ssl  = true
+
   # Initial public access policy (BYOC only).
   public_access_policy {
     policy = "ALLOWLIST_ONLY"
