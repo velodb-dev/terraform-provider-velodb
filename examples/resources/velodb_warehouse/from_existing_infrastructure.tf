@@ -32,9 +32,9 @@ locals {
   ebs_key_id        = one([for k in data.velodb_encryption_keys.existing.encryption_keys : k.id if k.name == "production-ebs"])
 }
 
-# Create the warehouse against the discovered infrastructure. credential_id,
-# network_config_id, and the encryption key IDs are create-only (changing any of
-# them replaces the warehouse).
+# Set the credential, network configuration, and encryption key IDs at creation.
+# Terraform rejects changes to existing associations. To migrate to a different
+# key or infrastructure configuration, provision a separate warehouse.
 resource "velodb_warehouse" "from_existing" {
   name              = "analytics-existing"
   deployment_mode   = "BYOC"
