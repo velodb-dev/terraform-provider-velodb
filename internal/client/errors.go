@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 )
 
 // APIError represents a non-success API response.
@@ -19,27 +20,67 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("API error %d [%s]: %s (requestId=%s)", e.StatusCode, e.Code, e.Message, e.RequestID)
 }
 
-// UserMessage returns a user-friendly message with recovery guidance.
+// UserMessage preserves the API error and adds recovery guidance when the cause is known.
 func (e *APIError) UserMessage() string {
-	base := e.Error()
+	if guidance := e.recoveryGuidance(); guidance != "" {
+		return e.Error() + "\n\n" + guidance
+	}
+	return e.Error()
+}
+
+func (e *APIError) recoveryGuidance() string {
+	if e.Code == "EncryptionKeyNameConflict" {
+		return "Choose a different name for the encryption key registration."
+	}
+	// The Management API currently forwards these business failures under
+	// generic public codes. Match specific service messages before status-based advice.
+	switch e.StatusCode {
+	case http.StatusBadRequest, http.StatusForbidden, http.StatusConflict:
+		if guidance := securityErrorGuidance(e.Message); guidance != "" {
+			return guidance
+		}
+	}
 	switch {
 	case e.StatusCode == http.StatusAccepted:
-		return base + "\n\nThe request is still processing and its outcome is not confirmed. Inspect the resource and request ID before retrying; a new apply may send a new request ID."
-	case e.StatusCode == 401:
-		return base + "\n\nAuthentication failed — verify your api_key is correct and not expired."
-	case e.StatusCode == 403:
-		return base + "\n\nPermission denied — check that your API key has the required permissions."
-	case e.StatusCode == 404:
-		return base + "\n\nResource not found — verify the resource ID exists and has not been deleted."
-	case e.StatusCode == 409:
-		return base + "\n\nConflict — the resource is in a state that does not allow this operation. " +
-			"Wait for the current operation to complete and re-run terraform apply."
-	case e.StatusCode == 429:
-		return base + "\n\nRate limited — too many API requests. Wait a moment and re-run terraform apply."
+		return "The request is still processing and its outcome is not confirmed. Inspect the resource and request ID before retrying; a new apply may send a new request ID."
+	case e.StatusCode == http.StatusUnauthorized:
+		return "Authentication failed — verify your api_key is correct and not expired."
+	case e.StatusCode == http.StatusForbidden && (e.Code == "AccessForbidden" || e.Code == "InsufficientScope"):
+		return "Permission denied — check that your API key has the required permissions."
+	case e.StatusCode == http.StatusNotFound:
+		return "Resource not found — verify the resource ID exists and has not been deleted."
+	case e.StatusCode == http.StatusConflict && e.Code == "OperationConflict":
+		return "Check the reported resource state. If another operation is in progress, wait for it to finish before re-running terraform apply."
+	case e.StatusCode == http.StatusTooManyRequests:
+		return "Rate limited — too many API requests. Wait a moment and re-run terraform apply."
 	case e.Code == "WarehouseNotFound" || e.Code == "ClusterNotFound":
-		return base + "\n\nThe resource no longer exists. Run terraform plan to refresh state."
+		return "The resource no longer exists. Run terraform plan to refresh state."
 	default:
-		return base + "\n\nFix the configuration and re-run terraform apply."
+		return ""
+	}
+}
+
+func securityErrorGuidance(message string) string {
+	message = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(message)), ".")
+	const tlsRequired = "your organization's security policy requires tls"
+	const kmsRoleDenied = "cross-account role lacks permission to read kms key policy"
+	switch {
+	case message == tlsRequired:
+		return "Set enable_mysql_ssl = true and enable_http_ssl = true in the warehouse configuration."
+	case message == tlsRequired+". the selected warehouse version is unavailable":
+		return "Select an available warehouse engine version that supports TLS on the selected cloud provider."
+	case message == tlsRequired+". the selected warehouse version does not support tls on this cloud provider",
+		message == "the warehouse does not support tls or https":
+		return "Select a warehouse engine version and cloud provider combination that supports TLS and HTTPS."
+	case message == kmsRoleDenied, strings.HasPrefix(message, kmsRoleDenied+","):
+		return "Check the AWS cross-account role used by the BYOC credential and grant it the KMS key policy read permissions listed by the service."
+	case strings.HasPrefix(message, "kms key policy does not grant required permissions, keyarn:"):
+		return "Check that the KMS key policy grants the AWS roles used by the BYOC credential the permissions required to use this key."
+	case message == "encryption key name already exists in organization",
+		message == "encryption key name already exists in the organization":
+		return "Choose a different name for the encryption key registration."
+	default:
+		return ""
 	}
 }
 
