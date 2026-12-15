@@ -17,12 +17,17 @@ import (
 
 func TestClusterDeleteConflictRetainsStateAndExplainsRecovery(t *testing.T) {
 	for _, tc := range []struct {
-		name, message string
-		status        int
+		name, message, code, advice string
+		status                      int
 	}{
-		{"bound member", "cluster is bound to a virtual cluster", http.StatusConflict},
-		{"other conflict", "another operation is running", http.StatusConflict},
-		{"denied", "permission denied", http.StatusForbidden},
+		{"bound member", "Physical cluster that have been associated with virtual cluster can't be deleted", "OperationConflict",
+			"Keep or restore the physical cluster declaration. Update the virtual-cluster pair to detach the cluster, then delete the physical cluster in a later apply.", http.StatusConflict},
+		{"bound member escaped apostrophe", "Physical cluster that have been associated with virtual cluster can''t be deleted", "OperationConflict",
+			"Keep or restore the physical cluster declaration. Update the virtual-cluster pair to detach the cluster, then delete the physical cluster in a later apply.", http.StatusConflict},
+		{"unfinished operation", "The cluster has unfinished operations. Please try again later", "OperationConflict",
+			"Check the cluster's active task in Operation History. Retry deletion after the task completes.", http.StatusConflict},
+		{"other conflict", "The cluster cannot be deleted.", "OperationConflict", "", http.StatusConflict},
+		{"denied", "Permission denied.", "AccessForbidden", "Permission denied — check that your API key has the required permissions.", http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
@@ -32,7 +37,7 @@ func TestClusterDeleteConflictRetainsStateAndExplainsRecovery(t *testing.T) {
 					t.Errorf("unexpected mutation or poll: %s %s", req.Method, req.URL.Path)
 				}
 				w.WriteHeader(tc.status)
-				_ = json.NewEncoder(w).Encode(map[string]any{"code": "OperationConflict", "message": tc.message, "requestId": "request-test"})
+				_ = json.NewEncoder(w).Encode(map[string]any{"code": tc.code, "message": tc.message, "requestId": "request-test"})
 			}))
 			defer ts.Close()
 			ctx := context.Background()
@@ -52,14 +57,12 @@ func TestClusterDeleteConflictRetainsStateAndExplainsRecovery(t *testing.T) {
 			if !resp.Diagnostics.HasError() || !resp.State.Raw.Equal(state.Raw) || calls != 1 {
 				t.Fatalf("failed delete must retain state without additional operations: %v, calls=%d", resp.Diagnostics, calls)
 			}
-			detail := resp.Diagnostics[0].Detail()
-			if !strings.Contains(detail, tc.message) || !strings.Contains(detail, "request-test") {
-				t.Fatalf("must preserve API cause and request ID: %s", detail)
+			want := (&client.APIError{StatusCode: tc.status, Code: tc.code, Message: tc.message, RequestID: "request-test"}).Error()
+			if tc.advice != "" {
+				want += "\n\n" + tc.advice
 			}
-			for _, hint := range []string{"If this cluster is still bound", "keep or restore", "later apply", "create_before_destroy", "For other conflicts"} {
-				if strings.Contains(detail, hint) != (tc.status == http.StatusConflict) {
-					t.Fatalf("recovery hint %q must be conditional and specific to deletion conflicts: %s", hint, detail)
-				}
+			if got := resp.Diagnostics[0].Detail(); got != want {
+				t.Fatalf("delete diagnostic = %q, want %q", got, want)
 			}
 		})
 	}
