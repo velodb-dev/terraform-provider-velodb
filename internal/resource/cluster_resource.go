@@ -594,13 +594,16 @@ func (r *ClusterResource) Delete(ctx context.Context, req resource.DeleteRequest
 				return
 			}
 			if apiErr.IsConflict() {
-				resp.Diagnostics.AddError("Error deleting cluster", apiErr.Error()+"\n\n"+
-					"If this cluster is still bound to a virtual cluster, keep or restore its Terraform declaration, "+
-					"apply the virtual-cluster pair update to detach it, then remove the old physical cluster in a later apply. "+
-					"Retrying an unchanged plan cannot fix dependency ordering. For future replacements, set "+
-					"lifecycle { create_before_destroy = true } on physical members and apply it before removing their declarations. "+
-					"Use a distinct replacement name and allow capacity for both clusters. "+
-					"For other conflicts, resolve the operation reported by the API before retrying.")
+				detail := apiErr.Error()
+				// The Management API exposes both causes as OperationConflict.
+				message := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(apiErr.Message)), ".")
+				switch strings.ReplaceAll(message, "''", "'") {
+				case "physical cluster that have been associated with virtual cluster can't be deleted":
+					detail += "\n\nKeep or restore the physical cluster declaration. Update the virtual-cluster pair to detach the cluster, then delete the physical cluster in a later apply."
+				case "the cluster has unfinished operations. please try again later":
+					detail += "\n\nCheck the cluster's active task in Operation History. Retry deletion after the task completes."
+				}
+				resp.Diagnostics.AddError("Error deleting cluster", detail)
 				return
 			}
 		}
