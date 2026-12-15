@@ -155,6 +155,15 @@ If the API omits a field, Terraform retains its prior state value or leaves
 it unset on a fresh import. Explicit changes after creation produce a plan
 error without proposing replacement.
 
+### Upgrading older TLS configurations
+
+If your warehouse configuration uses the earlier TLS argument names, update them as follows:
+
+- Replace `enable_tls` with `enable_mysql_ssl`.
+- Replace `enable_https` with `enable_http_ssl`.
+
+To keep the current security settings, retain the existing Boolean values and review `terraform plan` before applying.
+
 ## Public Access Policy
 
 For `deployment_mode = "BYOC"`, you can set the initial public access policy at
