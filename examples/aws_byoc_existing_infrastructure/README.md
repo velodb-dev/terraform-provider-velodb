@@ -125,6 +125,20 @@ registrations. It does not delete the referenced VPC, subnets, endpoint,
 security group, IAM resources, or S3 bucket. Their owner must remove them
 separately if they are no longer needed.
 
+## MySQL TLS and HTTPS
+
+For a supported engine version, set these in `terraform.tfvars` when creating
+the warehouse.
+
+```hcl
+enable_mysql_ssl = true
+enable_http_ssl  = true
+```
+
+`enable_mysql_ssl` secures MySQL and JDBC connections. `enable_http_ssl` secures
+the HTTP endpoint, including Stream Load. Omit either input to use its service
+default.
+
 ## Immutable warehouse infrastructure
 
 Once created, warehouse infrastructure inputs cannot be edited in place. The

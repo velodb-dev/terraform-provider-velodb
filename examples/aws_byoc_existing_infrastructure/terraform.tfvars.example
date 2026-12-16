@@ -74,6 +74,10 @@ tags = {
 # Leave null to let the management API pick the default.
 core_version = "26.1"
 
+# Optional creation-time TLS and HTTPS settings. Leave unset for service defaults.
+# enable_mysql_ssl = true
+# enable_http_ssl  = true
+
 # Public access policy applied at creation and updated in place afterward.
 # Null leaves it unmanaged without changing the existing remote policy.
 # `rules` apply only when policy is ALLOWLIST_ONLY.
