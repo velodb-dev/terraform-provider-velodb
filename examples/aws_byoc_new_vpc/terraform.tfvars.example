@@ -25,6 +25,10 @@ tags = {
 # Creation accepts "26.1" (latest patch) or "26.1.1". Set "26.1.2" to upgrade later.
 # core_version = "26.1"
 
+# Optional creation-time TLS and HTTPS settings. Leave unset for service defaults.
+# enable_mysql_ssl = true
+# enable_http_ssl  = true
+
 # Public network access policy. Changes update the existing warehouse in place.
 # Leave unset for the API default; null later stops management without a reset.
 # public_access_policy = {
