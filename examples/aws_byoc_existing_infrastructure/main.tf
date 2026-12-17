@@ -49,8 +49,10 @@ module "velodb_byoc" {
   public_access_policy      = var.public_access_policy
 
   create_tde_encryption_key = var.create_tde_encryption_key
+  register_external_tde_key = var.register_external_tde_key
   tde_kms_key_arn           = var.tde_kms_key_arn
   create_ebs_encryption_key = var.create_ebs_encryption_key
+  register_external_ebs_key = var.register_external_ebs_key
   ebs_kms_key_arn           = var.ebs_kms_key_arn
 }
 

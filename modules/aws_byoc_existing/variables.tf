@@ -345,6 +345,13 @@ variable "create_tde_encryption_key" {
   default     = false
 }
 
+variable "register_external_tde_key" {
+  description = "Register the AWS KMS key supplied in tde_kms_key_arn for TDE even when its ARN is unknown at plan time. Set this to a plan-time value. False preserves automatic registration when an ARN is supplied."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "tde_kms_key_arn" {
   description = "ARN of an existing AWS KMS key to register for warehouse TDE. Mutually exclusive with create_tde_encryption_key. Leave null to not use a customer-managed TDE key."
   type        = string
@@ -355,6 +362,13 @@ variable "create_ebs_encryption_key" {
   description = "Create a new AWS KMS key for warehouse EBS volume encryption and register it with VeloDB. Mutually exclusive with ebs_kms_key_arn."
   type        = bool
   default     = false
+}
+
+variable "register_external_ebs_key" {
+  description = "Register the AWS KMS key supplied in ebs_kms_key_arn for EBS even when its ARN is unknown at plan time. Set this to a plan-time value. False preserves automatic registration when an ARN is supplied."
+  type        = bool
+  default     = false
+  nullable    = false
 }
 
 variable "ebs_kms_key_arn" {

@@ -234,6 +234,19 @@ optional and changes after creation are rejected. For TDE, register a
 customer KMS key with the existing `create_tde_encryption_key` or
 `tde_kms_key_arn` input.
 
+### External KMS keys created in the same apply
+
+When an AWS KMS key is managed outside the BYOC module but created by the same
+Terraform configuration, set `register_external_tde_key = true` and pass
+`aws_kms_key.example.arn` to `tde_kms_key_arn`. For EBS, use
+`register_external_ebs_key = true` with `ebs_kms_key_arn`. Leave the corresponding
+`create_*_encryption_key` setting off. The opt-in must be known at plan time.
+An existing, known ARN still works without the opt-in.
+
+The opt-in requires a non-empty ARN and warehouse creation waits for the
+key registration. Configure the external key policy for the required BYOC IAM
+role and key usage before creating the warehouse.
+
 ## Immutable warehouse infrastructure
 
 Once created, warehouse infrastructure inputs cannot be edited in place. The

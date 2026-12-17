@@ -25,22 +25,21 @@ locals {
   tde_encryption_key_arn = var.create_tde_encryption_key ? one(aws_kms_key.tde[*].arn) : var.tde_kms_key_arn
   ebs_encryption_key_arn = var.create_ebs_encryption_key ? one(aws_kms_key.ebs[*].arn) : var.ebs_kms_key_arn
 
-  # Derive "enabled" from the inputs, not from the key ARN. When creating a new
-  # KMS key its ARN is unknown until apply, which would make count / check
-  # conditions unknown at plan time. The inputs are always known at plan time.
-  tde_encryption_enabled = var.create_tde_encryption_key || var.tde_kms_key_arn != null
-  ebs_encryption_enabled = var.create_ebs_encryption_key || var.ebs_kms_key_arn != null
+  # The opt-in decides registration count even if an external ARN resolves
+  # only at apply. Without it, preserve the existing known-ARN behavior.
+  tde_encryption_enabled = (var.create_tde_encryption_key || var.register_external_tde_key) ? true : var.tde_kms_key_arn != null
+  ebs_encryption_enabled = (var.create_ebs_encryption_key || var.register_external_ebs_key) ? true : var.ebs_kms_key_arn != null
 }
 
 resource "terraform_data" "encryption_guard" {
   lifecycle {
     precondition {
-      condition     = !(var.create_tde_encryption_key && var.tde_kms_key_arn != null)
-      error_message = "Set only one of create_tde_encryption_key or tde_kms_key_arn."
+      condition     = var.create_tde_encryption_key ? (var.register_external_tde_key ? false : var.tde_kms_key_arn == null) : true
+      error_message = "Choose either create_tde_encryption_key or an external tde_kms_key_arn with optional register_external_tde_key."
     }
     precondition {
-      condition     = !(var.create_ebs_encryption_key && var.ebs_kms_key_arn != null)
-      error_message = "Set only one of create_ebs_encryption_key or ebs_kms_key_arn."
+      condition     = var.create_ebs_encryption_key ? (var.register_external_ebs_key ? false : var.ebs_kms_key_arn == null) : true
+      error_message = "Choose either create_ebs_encryption_key or an external ebs_kms_key_arn with optional register_external_ebs_key."
     }
   }
 }
@@ -100,6 +99,15 @@ resource "aws_kms_alias" "ebs" {
 resource "velodb_encryption_key" "tde" {
   count = local.tde_encryption_enabled ? 1 : 0
 
+  depends_on = [terraform_data.encryption_guard]
+
+  lifecycle {
+    precondition {
+      condition     = !var.register_external_tde_key || try(trimspace(var.tde_kms_key_arn) != "", false)
+      error_message = "register_external_tde_key requires a non-empty tde_kms_key_arn."
+    }
+  }
+
   cloud_provider = "aws"
   name           = "${var.name_prefix}-tde"
   key_arn        = local.tde_encryption_key_arn
@@ -108,6 +116,15 @@ resource "velodb_encryption_key" "tde" {
 
 resource "velodb_encryption_key" "ebs" {
   count = local.ebs_encryption_enabled ? 1 : 0
+
+  depends_on = [terraform_data.encryption_guard]
+
+  lifecycle {
+    precondition {
+      condition     = !var.register_external_ebs_key || try(trimspace(var.ebs_kms_key_arn) != "", false)
+      error_message = "register_external_ebs_key requires a non-empty ebs_kms_key_arn."
+    }
+  }
 
   cloud_provider = "aws"
   name           = "${var.name_prefix}-ebs"
