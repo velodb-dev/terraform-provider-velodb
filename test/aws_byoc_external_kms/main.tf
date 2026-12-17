@@ -47,3 +47,12 @@ module "existing_infrastructure" {
   register_external_ebs_key = true
   ebs_kms_key_arn           = aws_kms_key.external.arn
 }
+
+output "encryption_key_ids" {
+  value = [
+    module.new_vpc.tde_encryption_key_id,
+    module.new_vpc.ebs_encryption_key_id,
+    module.existing_infrastructure.tde_encryption_key_id,
+    module.existing_infrastructure.ebs_encryption_key_id,
+  ]
+}

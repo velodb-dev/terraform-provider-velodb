@@ -26,12 +26,7 @@ run "same_apply_external_key" {
   }
 
   assert {
-    condition = alltrue([
-      module.new_vpc.tde_encryption_key_id == 1,
-      module.new_vpc.ebs_encryption_key_id == 1,
-      module.existing_infrastructure.tde_encryption_key_id == 1,
-      module.existing_infrastructure.ebs_encryption_key_id == 1,
-    ])
+    condition     = output.encryption_key_ids == [1, 1, 1, 1]
     error_message = "Both BYOC modules must register the same-apply key for the selected uses."
   }
 }
