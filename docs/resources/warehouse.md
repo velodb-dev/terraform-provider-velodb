@@ -222,11 +222,16 @@ creation-only in this block.
 
 For Local storage (`cache_storage_type = 1`), omit `node_cache`, even if it matches the current size. Cache capacity is determined automatically by the node package. For vertical scaling, change only `node_vcpu` and leave `node_count` unchanged; change `node_count` in a separate apply.
 
-Existing states must adopt capacity management once before resizing. The provider compares explicit CPU, cache and node-count inputs with API values. A mismatch stops the plan with the current and configured values; align the configuration and apply once. This adoption only records provider state and does not resize the cluster. The provider rechecks at apply, including saved plans and plans created with refresh disabled. `initial_cluster_capacity_adopted` is a computed status, not a configuration flag. Older states without a reliable cluster ID cannot adopt automatically.
+Review the plan before applying changes to an existing warehouse. Terraform treats
+capacity changed in the Console as drift and can resize the initial cluster to
+match the Terraform configuration. To keep the live capacity, update your
+configuration to match it before applying.
 
-If a separate `velodb_cluster` already owns capacity, remove the warehouse's `initial_cluster` block instead of adopting it. The provider cannot detect owners in other Terraform states. This safeguard protects the first migration; after adoption, console changes are ordinary drift and the configuration remains authoritative.
-
-After confirmed warehouse creation, a failed initial-cluster capacity read emits a warning and preserves the saved IDs and creation inputs. Capacity management remains unadopted until a successful refresh and alignment. Later permission or transient read failures still fail refresh. API-reported `CreateFailed` remains a provisioning error, not a warning.
+After confirmed warehouse creation, an initial-cluster read failure emits a
+warning and preserves the saved IDs and creation inputs. If the initial cluster
+is still creating, refresh preserves its last saved capacity and waits to plan
+a resize until applied capacity is available. Other read errors and a reported
+`CreateFailed` status still fail refresh.
 
 Refresh reads actual capacity from the saved cluster ID. Apply waits for the
 requested capacity and a stable status; timeouts and API errors fail the apply
@@ -244,7 +249,7 @@ Do not also manage this cluster's capacity through a separate `velodb_cluster`.
 To transfer management or delete it separately, remove `initial_cluster` from
 the existing warehouse configuration first. Removing this block relinquishes
 management without deleting the physical cluster. Then import its verified ID
-into `velodb_cluster`. The block cannot be added back to adopt a cluster.
+into `velodb_cluster`. The block cannot be added back to resume capacity management.
 
 The warehouse exposes `initial_cluster_id` as a best-effort, creation-time
 computed output. The current API does not return an authoritative association
@@ -264,7 +269,7 @@ resource only if you want Terraform to manage its settings and lifecycle.
 Virtual-cluster membership can reference managed cluster IDs, explicitly select
 a cluster with the [`velodb_clusters` data source](../data-sources/clusters.md),
 or use a verified physical ID; physical-cluster import is not required just to
-reference a member. Omit `initial_cluster` when importing an existing warehouse; import does not adopt it for resizing.
+reference a member. Omit `initial_cluster` when importing an existing warehouse; import does not bind the block to a physical cluster.
 
 Names, list position, and the oldest surviving cluster do not establish
 historical identity. Existing nonnull values cached
@@ -374,7 +379,6 @@ To destroy the initial cluster later:
 - `created_at` (String) Warehouse creation time in ISO 8601 / RFC 3339 format.
 - `expire_time` (String) Warehouse expiration time when available.
 - `id` (String) Warehouse identifier (e.g., `ALBJ07YE`).
-- `initial_cluster_capacity_adopted` (Boolean) Computed migration status. Existing capacity must match configuration before the first warehouse-side resize; not a configuration option.
 - `initial_cluster_id` (String) Best-effort initial compute-cluster ID captured at creation; null after warehouse import or unresolved creation-time discovery. Existing cached values are not automatically verified. See [Managing the Initial Cluster](#managing-the-initial-cluster).
 - `endpoint_service_id` (String) PrivateLink endpoint service ID when available.
 - `endpoint_service_name` (String) PrivateLink endpoint service name when available.

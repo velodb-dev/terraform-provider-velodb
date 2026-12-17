@@ -134,7 +134,7 @@ func TestInitialClusterCapacityUpdate(t *testing.T) {
 			defer server.Close()
 			r := &WarehouseResource{client: client.NewFormationClient(strings.TrimPrefix(server.URL, "http://"), "key", 0, time.Second)}
 			prior := warehouseIdentityTestState(t)
-			for name, value := range map[string]any{"initial_cluster_capacity_adopted": true, "id": "w", "initial_cluster_id": "c", "name": "analytics", "initial_cluster": initialClusterListForTest(types.Int64Value(8))} {
+			for name, value := range map[string]any{"id": "w", "initial_cluster_id": "c", "name": "analytics", "initial_cluster": initialClusterListForTest(types.Int64Value(8))} {
 				if d := prior.SetAttribute(ctx, path.Root(name), value); d.HasError() {
 					t.Fatal(d)
 				}
@@ -249,11 +249,11 @@ func TestInitialClusterCapacityUpdate(t *testing.T) {
 }
 
 func TestInitialClusterCapacityPlan(t *testing.T) {
-	for _, scenario := range []string{"both dimensions", "unknown count", "import adoption", "remove block", "ratio", "cache storage type", "default cache storage type"} {
+	for _, scenario := range []string{"both dimensions", "unknown count", "imported block", "remove block", "ratio", "cache storage type", "default cache storage type"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx := context.Background()
 			state := warehouseIdentityTestState(t)
-			for name, value := range map[string]any{"initial_cluster_capacity_adopted": true, "id": "w", "initial_cluster_id": "c", "initial_cluster": initialClusterListForTest(types.Int64Null())} {
+			for name, value := range map[string]any{"id": "w", "initial_cluster_id": "c", "initial_cluster": initialClusterListForTest(types.Int64Null())} {
 				if d := state.SetAttribute(ctx, path.Root(name), value); d.HasError() {
 					t.Fatal(d)
 				}
@@ -288,7 +288,7 @@ func TestInitialClusterCapacityPlan(t *testing.T) {
 			if d := state.Get(ctx, &original); d.HasError() {
 				t.Fatal(d)
 			}
-			if scenario == "import adoption" {
+			if scenario == "imported block" {
 				original.InitialCluster = types.ListNull(original.InitialCluster.ElementType(ctx))
 				if d := state.Set(ctx, &original); d.HasError() {
 					t.Fatal(d)
@@ -333,7 +333,7 @@ func TestInitialClusterCapacityRefresh(t *testing.T) {
 			}))
 			defer server.Close()
 			prior := warehouseIdentityTestState(t)
-			for key, value := range map[string]any{"initial_cluster_capacity_adopted": true, "id": "w", "initial_cluster_id": "c", "initial_cluster": initialClusterListForTest(types.Int64Null())} {
+			for key, value := range map[string]any{"id": "w", "initial_cluster_id": "c", "initial_cluster": initialClusterListForTest(types.Int64Null())} {
 				if d := prior.SetAttribute(ctx, path.Root(key), value); d.HasError() {
 					t.Fatal(d)
 				}

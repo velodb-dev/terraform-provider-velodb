@@ -245,4 +245,9 @@ The legacy module inputs `compute_vcpu` and `cache_gb` now default to null; effe
 
 `memory_per_vcpu` selects 4 or 8 GB RAM per vCPU at creation for both initial and additional clusters; omission uses the API default. Resizing preserves the configured value. Existing configurations can use the deprecated `ratio` alias or switch to `memory_per_vcpu` with the same value.
 
-Before an existing warehouse starts managing initial-cluster capacity, its configured capacity must match the API. A mismatch stops the plan; align the values and apply once to record adoption without resizing. Later capacity edits resize normally. This is automatic provider state tracking, with no configuration flag. If a separate `velodb_cluster` owns that cluster, remove the warehouse's `initial_cluster` block instead; competing owners cannot be detected across Terraform states. See [the warehouse resource](../../docs/resources/warehouse.md) for creation-time read failures and missing IDs.
+Console capacity changes appear as drift. Review the plan and align the
+configuration with the live capacity if you want to keep the Console size. If a
+separate `velodb_cluster` manages that cluster, remove the warehouse's
+`initial_cluster` block to give it a single owner. See the
+[warehouse resource](../../docs/resources/warehouse.md) for provisioning
+and missing cluster IDs.

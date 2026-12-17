@@ -75,19 +75,18 @@ type WarehouseResourceModel struct {
 	AccessPolicy            types.List     `tfsdk:"public_access_policy"`
 	Timeouts                timeouts.Value `tfsdk:"timeouts"`
 	// Computed
-	Status                 types.String `tfsdk:"status"`
-	Zone                   types.String `tfsdk:"zone"`
-	PayType                types.String `tfsdk:"pay_type"`
-	CreatedAt              types.String `tfsdk:"created_at"`
-	ExpireTime             types.String `tfsdk:"expire_time"`
-	ByocSetup              types.List   `tfsdk:"byoc_setup"`
-	InitialClusterID       types.String `tfsdk:"initial_cluster_id"`
-	InitialCapacityAdopted types.Bool   `tfsdk:"initial_cluster_capacity_adopted"`
-	TdeEncryptionKeyId     types.Number `tfsdk:"tde_encryption_key_id"`
-	EbsEncryptionKeyId     types.Int64  `tfsdk:"ebs_encryption_key_id"`
-	EnableTde              types.Bool   `tfsdk:"enable_tde"`
-	EnableMysqlSsl         types.Bool   `tfsdk:"enable_mysql_ssl"`
-	EnableHttpSsl          types.Bool   `tfsdk:"enable_http_ssl"`
+	Status             types.String `tfsdk:"status"`
+	Zone               types.String `tfsdk:"zone"`
+	PayType            types.String `tfsdk:"pay_type"`
+	CreatedAt          types.String `tfsdk:"created_at"`
+	ExpireTime         types.String `tfsdk:"expire_time"`
+	ByocSetup          types.List   `tfsdk:"byoc_setup"`
+	InitialClusterID   types.String `tfsdk:"initial_cluster_id"`
+	TdeEncryptionKeyId types.Number `tfsdk:"tde_encryption_key_id"`
+	EbsEncryptionKeyId types.Int64  `tfsdk:"ebs_encryption_key_id"`
+	EnableTde          types.Bool   `tfsdk:"enable_tde"`
+	EnableMysqlSsl     types.Bool   `tfsdk:"enable_mysql_ssl"`
+	EnableHttpSsl      types.Bool   `tfsdk:"enable_http_ssl"`
 }
 
 type InitialClusterModel struct {
@@ -341,10 +340,6 @@ func (r *WarehouseResource) Schema(ctx context.Context, _ resource.SchemaRequest
 					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
-			"initial_cluster_capacity_adopted": schema.BoolAttribute{
-				Computed:    true,
-				Description: "Provider-maintained migration status. Existing capacity must match configuration before warehouse-side resizing is adopted. Not a configuration option.",
-			},
 			"initial_cluster_id": schema.StringAttribute{
 				Description: "Best-effort compute-cluster ID captured only when this provider creates the warehouse. Null after warehouse import. To manage an existing physical cluster, import it separately as a velodb_cluster resource.",
 				Computed:    true,
@@ -591,15 +586,10 @@ func (r *WarehouseResource) ModifyPlan(ctx context.Context, req resource.ModifyP
 		}
 		var configuredInitial types.List
 		resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("initial_cluster"), &configuredInitial)...)
-		validateInitialCapacityPlan(ctx, &resp.Diagnostics, plan, state, configuredInitial)
-		adopted := types.BoolValue(state.InitialCapacityAdopted.ValueBool())
-		if !adopted.ValueBool() && !state.InitialClusterID.IsNull() && !state.InitialClusterID.IsUnknown() && state.InitialClusterID.ValueString() != "" {
-			adopted = types.BoolValue(initialCapacityMatches(ctx, configuredInitial, state.InitialCluster, &resp.Diagnostics))
-			if raw, err := configuredInitial.ToTerraformValue(ctx); err == nil && !raw.IsFullyKnown() && !adopted.ValueBool() {
-				adopted = types.BoolUnknown()
-			}
-		}
-		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("initial_cluster_capacity_adopted"), adopted)...)
+		pending, privateDiags := req.Private.GetKey(ctx, initialClusterCreatingKey)
+		resp.Diagnostics.Append(privateDiags...)
+		creating := len(pending) != 0
+		validateInitialCapacityPlan(ctx, &resp.Diagnostics, plan, state, configuredInitial, creating)
 		var localDiags diag.Diagnostics
 		next := initialCapacity(ctx, plan.InitialCluster, &localDiags)
 		prior := initialCapacity(ctx, state.InitialCluster, &localDiags)
@@ -608,7 +598,7 @@ func (r *WarehouseResource) ModifyPlan(ctx context.Context, req resource.ModifyP
 		}
 		configured := initialCapacity(ctx, configuredInitial, &localDiags)
 		hasInitialClusterID := !state.InitialClusterID.IsNull() && !state.InitialClusterID.IsUnknown() && state.InitialClusterID.ValueString() != ""
-		if hasInitialClusterID && configured != nil && prior != nil && nodeCapacityConfigured(configured.NodeVcpu, configured.NodeCount, configured.NodeCache) && prior.CapacityModel.ValueString() != "NODE_SPEC" {
+		if !creating && hasInitialClusterID && configured != nil && prior != nil && nodeCapacityConfigured(configured.NodeVcpu, configured.NodeCount, configured.NodeCache) && prior.CapacityModel.ValueString() != "NODE_SPEC" {
 			resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("initial_cluster").AtListIndex(0).AtName("capacity_model"), types.StringUnknown())...)
 		}
 		resp.Diagnostics.Append(localDiags...)
@@ -817,7 +807,6 @@ func (r *WarehouseResource) Create(ctx context.Context, req resource.CreateReque
 	}
 	plan.ID = types.StringValue(result.WarehouseID)
 	plan.InitialClusterID = types.StringNull()
-	plan.InitialCapacityAdopted = types.BoolValue(false)
 
 	// The framework writes state after Create returns, including on errors.
 	stateCtx := context.WithoutCancel(ctx)
@@ -895,7 +884,10 @@ func (r *WarehouseResource) Create(ctx context.Context, req resource.CreateReque
 	// A failed observation after successful provisioning must not taint the warehouse.
 	var capacityDiags diag.Diagnostics
 	observed := plan
-	r.readInitialCapacity(ctx, &observed, &capacityDiags)
+	creating := r.readInitialCapacity(ctx, &observed, &capacityDiags)
+	if creating && resp.Private != nil {
+		resp.Diagnostics.Append(resp.Private.SetKey(stateCtx, initialClusterCreatingKey, initialClusterCreatingState(creating))...)
+	}
 	if capacityDiags.HasError() {
 		for _, d := range capacityDiags {
 			if d.Summary() == "Initial cluster provisioning failed" {
@@ -906,7 +898,6 @@ func (r *WarehouseResource) Create(ctx context.Context, req resource.CreateReque
 		}
 	} else {
 		plan = observed
-		plan.InitialCapacityAdopted = types.BoolValue(!plan.InitialClusterID.IsNull() && initialCapacity(ctx, plan.InitialCluster, &resp.Diagnostics) != nil)
 		resp.Diagnostics.Append(capacityDiags...)
 	}
 }
@@ -927,10 +918,6 @@ func (r *WarehouseResource) Read(ctx context.Context, req resource.ReadRequest, 
 		return
 	}
 
-	if state.InitialCapacityAdopted.IsNull() || state.InitialCapacityAdopted.IsUnknown() {
-		state.InitialCapacityAdopted = types.BoolValue(false)
-	}
-
 	// Preserve admin_password and admin_password_version from prior state (can't read from API)
 	priorPassword := state.AdminPassword
 	priorPasswordVersion := state.AdminPasswordVersion
@@ -946,7 +933,10 @@ func (r *WarehouseResource) Read(ctx context.Context, req resource.ReadRequest, 
 		return
 	}
 
-	r.readInitialCapacity(ctx, &state, &resp.Diagnostics)
+	creating := r.readInitialCapacity(ctx, &state, &resp.Diagnostics)
+	if resp.Private != nil {
+		resp.Diagnostics.Append(resp.Private.SetKey(ctx, initialClusterCreatingKey, initialClusterCreatingState(creating))...)
+	}
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -984,7 +974,7 @@ func (r *WarehouseResource) Update(ctx context.Context, req resource.UpdateReque
 	warehouseID := state.ID.ValueString()
 	var configuredInitial types.List
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("initial_cluster"), &configuredInitial)...)
-	validateInitialCapacityPlan(ctx, &resp.Diagnostics, plan, state, configuredInitial)
+	validateInitialCapacityPlan(ctx, &resp.Diagnostics, plan, state, configuredInitial, false)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -1023,7 +1013,6 @@ func (r *WarehouseResource) Update(ctx context.Context, req resource.UpdateReque
 		plan.InitialCluster = configuredInitial
 	}
 	plan.InitialClusterID = state.InitialClusterID
-	plan.InitialCapacityAdopted = state.InitialCapacityAdopted
 
 	// Rename via PATCH /warehouses/{id}
 	if !plan.Name.Equal(state.Name) {
@@ -1104,7 +1093,10 @@ func (r *WarehouseResource) Update(ctx context.Context, req resource.UpdateReque
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	r.readInitialCapacity(ctx, &plan, &resp.Diagnostics)
+	creating := r.readInitialCapacity(ctx, &plan, &resp.Diagnostics)
+	if resp.Private != nil {
+		resp.Diagnostics.Append(resp.Private.SetKey(ctx, initialClusterCreatingKey, initialClusterCreatingState(creating))...)
+	}
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -1191,7 +1183,6 @@ func (r *WarehouseResource) ImportState(ctx context.Context, req resource.Import
 
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), warehouseID)...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("initial_cluster_id"), types.StringNull())...)
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("initial_cluster_capacity_adopted"), false)...)
 	resp.Diagnostics.AddWarning("Warehouse import does not import physical clusters",
 		"Only the warehouse is imported. initial_cluster_id remains null and no physical cluster is assigned an initial role. "+
 			"To manage an existing compute cluster, import it separately as a velodb_cluster resource. "+

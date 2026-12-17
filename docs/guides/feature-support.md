@@ -105,8 +105,8 @@ additional clusters. See [initial-cluster capacity](node-capacity.md#warehouse-a
 
 | Attribute | Creation | Update | Modes | Modules |
 |---|---|---|---|---|
-| `initial_cluster.compute_vcpu` and `cache_gb` | ✅ | ✅ Saved cluster ID and adopted capacity | Both | ✅ `compute_vcpu`, `cache_gb` |
-| `initial_cluster.node_vcpu`, `node_count`, and `node_cache` | ✅ | ✅ Saved cluster ID and adopted capacity, subject to node resize rules | Both | ✅ `node_vcpu`, `node_count`, `node_cache` |
+| `initial_cluster.compute_vcpu` and `cache_gb` | ✅ | ✅ Saved cluster ID | Both | ✅ `compute_vcpu`, `cache_gb` |
+| `initial_cluster.node_vcpu`, `node_count`, and `node_cache` | ✅ | ✅ Saved cluster ID and node resize rules | Both | ✅ `node_vcpu`, `node_count`, `node_cache` |
 | `initial_cluster.cache_storage_type` | ✅ | Creation only | Both | ✅ `cache_storage_type` |
 | `initial_cluster.auto_pause` | ✅ | Creation only in this block | Both | ✅ `auto_pause` |
 | `initial_cluster.memory_per_vcpu` | ✅ | Creation only | Both | ✅ `memory_per_vcpu` |
