@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net"
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -790,27 +792,50 @@ func (r *WarehouseResource) Create(ctx context.Context, req resource.CreateReque
 		}
 	}
 
+	// Prepare a state that can be returned even if none of the follow-up reads
+	// succeed. Keep configured values and leave unobserved computed fields null.
+	checkpoint, err := knownStatePlan(req.Plan)
+	if err != nil {
+		resp.Diagnostics.AddError("Error preparing warehouse state", err.Error())
+		return
+	}
+	resp.Diagnostics.Append(checkpoint.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
 	result, err := r.client.CreateWarehouse(ctx, createReq)
 	if err != nil {
 		resp.Diagnostics.AddError(userError("creating warehouse", err))
 		return
 	}
 
+	if result.WarehouseID == "" {
+		resp.Diagnostics.AddError("Warehouse create response is missing its ID",
+			"Check whether the warehouse exists in VeloDB and import it if present before applying again.")
+		return
+	}
 	plan.ID = types.StringValue(result.WarehouseID)
 	plan.InitialClusterID = types.StringNull()
 	plan.InitialCapacityAdopted = types.BoolValue(false)
 
-	// Store BYOC setup if returned
+	// The framework writes state after Create returns, including on errors.
+	stateCtx := context.WithoutCancel(ctx)
+	defer func() { resp.Diagnostics.Append(resp.State.Set(stateCtx, &plan)...) }()
+
+	// Store BYOC setup if returned.
 	r.setByocSetup(ctx, &plan, result.SetupGuide, &resp.Diagnostics)
 
-	// Wait for warehouse to become Running
-	_, err = client.WaitForStatus(ctx, func(ctx context.Context) (string, error) {
+	var lastObserved *client.WarehouseItem
+	pollStatus := func(ctx context.Context) (string, error) {
 		wh, err := r.client.GetWarehouse(ctx, result.WarehouseID)
 		if err != nil {
 			return "", err
 		}
+		lastObserved = wh
 		return wh.Status, nil
-	}, []string{"Running"}, client.FailedStatuses, createTimeout, 15*time.Second)
+	}
+	_, err = client.WaitForStatus(ctx, pollStatus, []string{"Running"}, client.FailedStatuses, createTimeout, 15*time.Second)
 	if err != nil {
 		resp.Diagnostics.AddWarning("Warehouse created but not yet Running", err.Error())
 	}
@@ -827,20 +852,29 @@ func (r *WarehouseResource) Create(ctx context.Context, req resource.CreateReque
 			resp.Diagnostics.AddError(userError("upgrading warehouse", err))
 			return
 		}
-		_, err = client.WaitForStatus(ctx, func(ctx context.Context) (string, error) {
-			wh, err := r.client.GetWarehouse(ctx, result.WarehouseID)
-			if err != nil {
-				return "", err
-			}
-			return wh.Status, nil
-		}, []string{"Running"}, client.FailedStatuses, createTimeout, 15*time.Second)
+		_, err = client.WaitForStatus(ctx, pollStatus, []string{"Running"}, client.FailedStatuses, createTimeout, 15*time.Second)
 		if err != nil {
 			resp.Diagnostics.AddWarning("Warehouse upgrade may still be in progress", err.Error())
 		}
 	}
 
-	// Read back state
-	r.readWarehouseIntoState(ctx, result.WarehouseID, &plan, &resp.Diagnostics)
+	wh, err := r.client.GetWarehouse(ctx, result.WarehouseID)
+	if err != nil {
+		detail := fmt.Sprintf("Warehouse %q was created and its ID is retained in Terraform state. "+
+			"Run terraform plan to refresh its details once the API is reachable. Read error: %v", result.WarehouseID, err)
+		if !warehouseReadTimedOut(err) {
+			resp.Diagnostics.AddError("Could not read the created warehouse", detail)
+			return
+		}
+		resp.Diagnostics.AddWarning("Warehouse created but read timed out", detail)
+		wh = lastObserved
+	}
+	if wh != nil {
+		r.setWarehouseDetails(ctx, wh, &plan, &resp.Diagnostics)
+	}
+	if err == nil {
+		r.readManagedPublicAccessPolicy(ctx, &plan, &resp.Diagnostics)
+	}
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -854,21 +888,6 @@ func (r *WarehouseResource) Create(ctx context.Context, req resource.CreateReque
 		plan.InitialClusterID = types.StringValue(initialClusterID)
 	}
 
-	if block := initialCapacity(ctx, plan.InitialCluster, &resp.Diagnostics); block != nil {
-		if block.MemoryPerVcpu.IsUnknown() {
-			block.MemoryPerVcpu = types.Int64Null()
-		}
-		if block.NodeCache.IsUnknown() {
-			block.NodeCache = types.Int64Null()
-		}
-		if block.CapacityModel.IsUnknown() {
-			block.CapacityModel = types.StringNull()
-		}
-		var d diag.Diagnostics
-		plan.InitialCluster, d = types.ListValueFrom(ctx, plan.InitialCluster.ElementType(ctx), []InitialClusterModel{*block})
-		resp.Diagnostics.Append(d...)
-	}
-	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 	if plan.Status.ValueString() == "CreateFailed" {
 		resp.Diagnostics.AddError("Warehouse provisioning failed", "The API reports CreateFailed. The warehouse ID is retained for recovery.")
 		return
@@ -890,9 +909,15 @@ func (r *WarehouseResource) Create(ctx context.Context, req resource.CreateReque
 		plan.InitialCapacityAdopted = types.BoolValue(!plan.InitialClusterID.IsNull() && initialCapacity(ctx, plan.InitialCluster, &resp.Diagnostics) != nil)
 		resp.Diagnostics.Append(capacityDiags...)
 	}
+}
 
-	// Preserve admin_password from plan (can't be read from API)
-	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
+func warehouseReadTimedOut(err error) bool {
+	var networkErr net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &networkErr) && networkErr.Timeout()) {
+		return true
+	}
+	var apiErr *client.APIError
+	return errors.As(err, &apiErr) && (apiErr.StatusCode == http.StatusRequestTimeout || apiErr.StatusCode == http.StatusGatewayTimeout)
 }
 
 func (r *WarehouseResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
@@ -1258,6 +1283,13 @@ func (r *WarehouseResource) readWarehouseIntoState(ctx context.Context, warehous
 		return
 	}
 
+	r.setWarehouseDetails(ctx, wh, state, diags)
+	if !diags.HasError() {
+		r.readManagedPublicAccessPolicy(ctx, state, diags)
+	}
+}
+
+func (r *WarehouseResource) setWarehouseDetails(ctx context.Context, wh *client.WarehouseItem, state *WarehouseResourceModel, diags *diag.Diagnostics) {
 	state.ID = types.StringValue(wh.WarehouseID)
 	state.Name = types.StringValue(wh.Name)
 	state.CloudProvider = types.StringValue(wh.CloudProvider)
@@ -1299,8 +1331,6 @@ func (r *WarehouseResource) readWarehouseIntoState(ctx context.Context, warehous
 	if state.InitialClusterID.IsUnknown() {
 		state.InitialClusterID = types.StringNull()
 	}
-
-	r.readManagedPublicAccessPolicy(ctx, state, diags)
 
 	if wh.SetupGuide != nil {
 		r.setByocSetup(ctx, state, wh.SetupGuide, diags)
