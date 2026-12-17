@@ -18,6 +18,19 @@ func rejectWarehouseInfrastructureChange(diags *diag.Diagnostics, p path.Path, p
 	}
 }
 
+func rejectWarehouseEncryptionKeyChange(diags *diag.Diagnostics, p path.Path, planned, prior attr.Value, keyUse string) {
+	if planned.Equal(prior) {
+		return
+	}
+
+	detail := fmt.Sprintf("The existing customer-managed %s key association cannot be changed through Terraform.", keyUse)
+	if prior.IsNull() {
+		detail = fmt.Sprintf("A customer-managed %s key can only be associated when the warehouse is created.", keyUse)
+	}
+	diags.AddAttributeError(p, "Warehouse infrastructure cannot be changed", detail+
+		" Restore the original configuration. To migrate, provision a separate warehouse.")
+}
+
 type warehouseImmutableString struct{}
 
 func (warehouseImmutableString) Description(context.Context) string {
@@ -55,7 +68,11 @@ func (m warehouseImmutableInt64) PlanModifyInt64(_ context.Context, req planmodi
 		resp.PlanValue = req.StateValue
 		return
 	}
-	if !m.encryption && req.StateValue.IsNull() {
+	if m.encryption {
+		rejectWarehouseEncryptionKeyChange(&resp.Diagnostics, req.Path, req.PlanValue, req.StateValue, "EBS")
+		return
+	}
+	if req.StateValue.IsNull() {
 		// Older backends may omit credential and network IDs after import.
 		return
 	}
@@ -78,7 +95,7 @@ func (warehouseImmutableTDEKey) PlanModifyNumber(_ context.Context, req planmodi
 		resp.PlanValue = req.StateValue
 		return
 	}
-	rejectWarehouseInfrastructureChange(&resp.Diagnostics, req.Path, req.PlanValue, req.StateValue)
+	rejectWarehouseEncryptionKeyChange(&resp.Diagnostics, req.Path, req.PlanValue, req.StateValue, "TDE")
 }
 
 // PlanModifyBool rejects changes to create-only settings without replacing the warehouse.

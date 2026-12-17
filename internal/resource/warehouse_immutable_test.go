@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -65,6 +66,15 @@ func TestWarehouseImmutableModifiers(t *testing.T) {
 			}
 			if resp.RequiresReplace {
 				t.Fatal("must not schedule replacement")
+			}
+			if tc.encryption && tc.wantError {
+				want := "The existing customer-managed EBS key association cannot be changed through Terraform."
+				if tc.prior.IsNull() {
+					want = "A customer-managed EBS key can only be associated when the warehouse is created."
+				}
+				if d := resp.Diagnostics.Errors()[0].Detail(); !strings.HasPrefix(d, want) {
+					t.Fatalf("expected diagnostic starting with %q, got %q", want, d)
+				}
 			}
 			if tc.config.IsNull() && !resp.PlanValue.Equal(tc.prior) {
 				t.Fatal("omitted computed key must retain state")
