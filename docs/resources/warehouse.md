@@ -15,6 +15,10 @@ rotates the admin password for, and deletes warehouses. For
 infrastructure through the advanced setup flow. Existing warehouses can also be
 imported.
 
+If warehouse creation succeeds and the follow-up read times out, Terraform
+keeps the warehouse ID in state and reports a warning. Run `terraform plan` to
+refresh the existing warehouse.
+
 ## Example Usage
 
 ### SaaS Warehouse
@@ -145,9 +149,10 @@ organization requires TLS.
 For SaaS, set `enable_tde = true` to enable transparent data encryption,
 `false` to request disabled TDE, or omit it for the service default. For
 BYOC Advanced, leave `enable_tde` out of the configuration and use a positive whole
-number in `tde_encryption_key_id` to select a registered customer key. For an
-existing warehouse, you can keep the current key ID in configuration or omit
-the field to retain the key reported by the API.
+number in `tde_encryption_key_id` to select a registered customer key. Use an
+enabled AWS KMS key. Customer-managed TDE and EBS keys can only be associated
+when creating the warehouse. For an existing warehouse, you can keep the current
+key ID in configuration or omit the field to retain the key reported by the API.
 
 These settings can be configured when creating a warehouse. Terraform reads
 the applied values during refresh and import, including TDE status for BYOC.
