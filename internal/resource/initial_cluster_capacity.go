@@ -162,14 +162,14 @@ func (r *WarehouseResource) readInitialCapacity(ctx context.Context, state *Ware
 
 func (r *WarehouseResource) updateInitialCapacity(ctx context.Context, config types.List, plan WarehouseResourceModel, state *WarehouseResourceModel, timeout time.Duration, diags *diag.Diagnostics) {
 	next := initialCapacity(ctx, plan.InitialCluster, diags)
+	prior := initialCapacity(ctx, state.InitialCluster, diags)
 	configured := initialCapacity(ctx, config, diags)
-	if diags.HasError() || next == nil || configured == nil {
+	if diags.HasError() || next == nil || prior == nil || configured == nil {
 		return
 	}
 	// The spelling can change without a live cluster when the value is unchanged.
 	if state.InitialClusterID.IsNull() || state.InitialClusterID.IsUnknown() || state.InitialClusterID.ValueString() == "" {
-		prior := initialCapacity(ctx, state.InitialCluster, diags)
-		if prior != nil && (!prior.MemoryPerVcpu.Equal(next.MemoryPerVcpu) || !prior.Ratio.Equal(next.Ratio)) {
+		if !prior.MemoryPerVcpu.Equal(next.MemoryPerVcpu) || !prior.Ratio.Equal(next.Ratio) {
 			prior.MemoryPerVcpu, prior.Ratio = next.MemoryPerVcpu, next.Ratio
 			var stateDiags diag.Diagnostics
 			state.InitialCluster, stateDiags = types.ListValueFrom(ctx, state.InitialCluster.ElementType(ctx), []InitialClusterModel{*prior})
@@ -182,10 +182,10 @@ func (r *WarehouseResource) updateInitialCapacity(ctx context.Context, config ty
 		diags.AddError(userError("reading initial cluster capacity", err))
 		return
 	}
+	capacityChanged := initialCapacityChanged(next, prior, configured)
 	if cl.Status == "Creating" {
 		// Saved plans can bypass refresh. Recheck readiness before resizing.
-		prior := initialCapacity(ctx, state.InitialCluster, diags)
-		if prior != nil && initialCapacityChanged(next, prior, configured) {
+		if capacityChanged {
 			diags.AddError("Initial cluster capacity change deferred", "Wait for the initial cluster to finish creating and run terraform plan again.")
 		}
 		return
@@ -206,6 +206,20 @@ func (r *WarehouseResource) updateInitialCapacity(ctx context.Context, config ty
 	saveInitialCapacity(ctx, state, *configured, observed, diags)
 	if diags.HasError() {
 		return
+	}
+	if !capacityChanged {
+		current := initialCapacity(ctx, state.InitialCluster, diags)
+		if current == nil {
+			return
+		}
+		if initialCapacityChanged(next, current, configured) {
+			diags.AddError("Initial cluster capacity changed since planning", "Run terraform plan again to review the current capacity before applying.")
+			return
+		}
+		// A planned promotion can change the capacity model at the same size.
+		if !nodeManaged || prior.CapacityModel.ValueString() == "NODE_SPEC" {
+			return
+		}
 	}
 
 	resize := &ClusterResource{client: r.client}

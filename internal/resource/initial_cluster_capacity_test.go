@@ -18,7 +18,7 @@ import (
 )
 
 func TestInitialClusterCapacityUpdate(t *testing.T) {
-	for _, scenario := range []string{"legacy CPU", "legacy cache", "node size", "node count", "node cache", "local CPU", "node migration", "both dimensions", "remote drift changes both", "legacy on NODE_SPEC", "mixed billing", "missing API fields", "missing ID", "wrong warehouse", "wrong type", "deleted", "resize rejected", "partial progress", "old Running", "poll failed", "later rename failed", "recovery unavailable", "noop", "promotion rejected"} {
+	for _, scenario := range []string{"legacy CPU", "legacy cache", "node size", "node count", "node cache", "local CPU", "node migration", "both dimensions", "remote drift changes both", "saved rename after drift", "legacy on NODE_SPEC", "mixed billing", "missing API fields", "missing ID", "wrong warehouse", "wrong type", "deleted", "resize rejected", "partial progress", "old Running", "poll failed", "later rename failed", "recovery unavailable", "noop", "promotion rejected"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx := context.Background()
 			if scenario == "old Running" {
@@ -30,6 +30,9 @@ func TestInitialClusterCapacityUpdate(t *testing.T) {
 			cpu, cache, count := 4, 100, 2
 			if node {
 				cpu, cache = 8, 200
+			}
+			if scenario == "saved rename after drift" {
+				count = 1
 			}
 			local := scenario == "local CPU"
 			if local {
@@ -149,6 +152,11 @@ func TestInitialClusterCapacityUpdate(t *testing.T) {
 				for key, value := range map[string]types.Int64{"compute_vcpu": types.Int64Null(), "cache_gb": types.Int64Null(), "node_vcpu": types.Int64Value(8), "node_count": types.Int64Value(2), "node_cache": types.Int64Value(int64(cache)), "cache_storage_type": types.Int64Value(0)} {
 					set(&prior, key, value)
 				}
+				if scenario == "saved rename after drift" {
+					if d := prior.SetAttribute(ctx, path.Root("initial_cluster").AtListIndex(0).AtName("capacity_model"), types.StringValue("NODE_SPEC")); d.HasError() {
+						t.Fatal(d)
+					}
+				}
 				if local {
 					set(&prior, "cache_storage_type", types.Int64Value(1))
 				}
@@ -174,11 +182,11 @@ func TestInitialClusterCapacityUpdate(t *testing.T) {
 				set(&planned, "node_vcpu", types.Int64Value(16))
 			case "node migration", "promotion rejected":
 				value = types.Int64Value(2)
-			case "noop":
+			case "noop", "saved rename after drift":
 				value = types.Int64Value(2)
 			}
 			set(&planned, key, value)
-			if scenario == "later rename failed" || scenario == "recovery unavailable" {
+			if scenario == "saved rename after drift" || scenario == "later rename failed" || scenario == "recovery unavailable" {
 				if d := planned.SetAttribute(ctx, path.Root("name"), "renamed"); d.HasError() {
 					t.Fatal(d)
 				}
@@ -198,9 +206,12 @@ func TestInitialClusterCapacityUpdate(t *testing.T) {
 			if response.Diagnostics.HasError() != wantError {
 				t.Fatalf("diagnostics=%v", response.Diagnostics)
 			}
+			if scenario == "saved rename after drift" && (failed || response.Diagnostics.Errors()[0].Summary() != "Initial cluster capacity changed since planning") {
+				t.Fatalf("saved plan must stop before renaming: %v", response.Diagnostics)
+			}
 			wantPatches := 1
 			switch scenario {
-			case "both dimensions", "remote drift changes both", "legacy on NODE_SPEC", "mixed billing", "missing API fields", "missing ID", "wrong warehouse", "wrong type", "deleted", "noop":
+			case "both dimensions", "remote drift changes both", "saved rename after drift", "legacy on NODE_SPEC", "mixed billing", "missing API fields", "missing ID", "wrong warehouse", "wrong type", "deleted", "noop":
 				wantPatches = 0
 			}
 			if patches != wantPatches {

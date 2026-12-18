@@ -225,7 +225,9 @@ For Local storage (`cache_storage_type = 1`), omit `node_cache`, even if it matc
 Review the plan before applying changes to an existing warehouse. Terraform treats
 capacity changed in the Console as drift and can resize the initial cluster to
 match the Terraform configuration. To keep the live capacity, update your
-configuration to match it before applying.
+configuration to match it before applying. If an approved plan leaves capacity
+unchanged and the applied capacity has since changed, Terraform stops before
+making any writes. Run `terraform plan` again to review the new capacity.
 
 After confirmed warehouse creation, an initial-cluster read failure emits a
 warning and preserves the saved IDs and creation inputs. If the initial cluster
