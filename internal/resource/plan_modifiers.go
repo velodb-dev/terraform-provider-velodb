@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net"
 
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 	"github.com/velodb-dev/terraform-provider-velodb/internal/client"
 )
 
@@ -22,4 +24,17 @@ func userError(action string, err error) (string, string) {
 	}
 
 	return fmt.Sprintf("Error %s", action), err.Error() + "\n\nFix the configuration and re-run terraform apply."
+}
+
+// knownStatePlan converts unobserved values to null before an acknowledged
+// create is saved in a response. Terraform state cannot contain unknowns.
+func knownStatePlan(plan tfsdk.Plan) (tfsdk.Plan, error) {
+	var err error
+	plan.Raw, err = tftypes.Transform(plan.Raw, func(_ *tftypes.AttributePath, value tftypes.Value) (tftypes.Value, error) {
+		if !value.IsKnown() {
+			return tftypes.NewValue(value.Type(), nil), nil
+		}
+		return value, nil
+	})
+	return plan, err
 }

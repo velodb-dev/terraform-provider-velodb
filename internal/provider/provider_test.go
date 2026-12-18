@@ -1564,13 +1564,14 @@ resource "velodb_warehouse" "test" {
 }
 `
 	steps := []resource.TestStep{{Config: base}}
-	for _, edit := range []struct{ old, next string }{
-		{`deployment_mode   = "BYOC"`, "deployment_mode = \"BYOC\"\n  tde_encryption_key_id = 42"},
-		{`"velodb-data"`, `"another-bucket"`},
-		{`"subnet-aaa"`, `"subnet-bbb"`},
-		{`"sg-123"`, `"sg-456"`},
+	for _, edit := range []struct{ old, next, wantError string }{
+		{`deployment_mode   = "BYOC"`, "deployment_mode = \"BYOC\"\n  tde_encryption_key_id = 42", "A customer-managed TDE key can only be associated"},
+		{`deployment_mode   = "BYOC"`, "deployment_mode = \"BYOC\"\n  ebs_encryption_key_id = 42", "A customer-managed EBS key can only be associated"},
+		{`"velodb-data"`, `"another-bucket"`, "Warehouse infrastructure cannot be changed"},
+		{`"subnet-aaa"`, `"subnet-bbb"`, "Warehouse infrastructure cannot be changed"},
+		{`"sg-123"`, `"sg-456"`, "Warehouse infrastructure cannot be changed"},
 	} {
-		steps = append(steps, resource.TestStep{Config: strings.Replace(base, edit.old, edit.next, 1), PlanOnly: true, ExpectError: regexp.MustCompile("Warehouse infrastructure cannot be changed")})
+		steps = append(steps, resource.TestStep{Config: strings.Replace(base, edit.old, edit.next, 1), PlanOnly: true, ExpectError: regexp.MustCompile(edit.wantError)})
 	}
 	steps = append(steps, resource.TestStep{Config: base, PlanOnly: true})
 	resource.Test(t, resource.TestCase{ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(ts), Steps: steps})

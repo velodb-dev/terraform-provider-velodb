@@ -164,6 +164,19 @@ optional and changes after creation are rejected. For TDE, register a
 customer KMS key with the existing `create_tde_encryption_key` or
 `tde_kms_key_arn` input.
 
+### External KMS keys created in the same apply
+
+When an AWS KMS key is managed outside the BYOC module but created by the same
+Terraform configuration, set `register_external_tde_key = true` and pass
+`aws_kms_key.example.arn` to `tde_kms_key_arn`. For EBS, use
+`register_external_ebs_key = true` with `ebs_kms_key_arn`. Leave the corresponding
+`create_*_encryption_key` setting off. The opt-in must be known at plan time.
+An existing, known ARN still works without the opt-in.
+
+The opt-in requires a non-empty ARN and warehouse creation waits for the
+key registration. Configure the external key policy for the required BYOC IAM
+role and key usage before creating the warehouse.
+
 ## Immutable warehouse infrastructure
 
 Once created, warehouse infrastructure inputs cannot be edited in place. The
@@ -232,4 +245,9 @@ The legacy module inputs `compute_vcpu` and `cache_gb` now default to null; effe
 
 `memory_per_vcpu` selects 4 or 8 GB RAM per vCPU at creation for both initial and additional clusters; omission uses the API default. Resizing preserves the configured value. Existing configurations can use the deprecated `ratio` alias or switch to `memory_per_vcpu` with the same value.
 
-Before an existing warehouse starts managing initial-cluster capacity, its configured capacity must match the API. A mismatch stops the plan; align the values and apply once to record adoption without resizing. Later capacity edits resize normally. This is automatic provider state tracking, with no configuration flag. If a separate `velodb_cluster` owns that cluster, remove the warehouse's `initial_cluster` block instead; competing owners cannot be detected across Terraform states. See [the warehouse resource](../../docs/resources/warehouse.md) for creation-time read failures and missing IDs.
+Console capacity changes appear as drift. Review the plan and align the
+configuration with the live capacity if you want to keep the Console size. If a
+separate `velodb_cluster` manages that cluster, remove the warehouse's
+`initial_cluster` block to give it a single owner. See the
+[warehouse resource](../../docs/resources/warehouse.md) for provisioning
+and missing cluster IDs.

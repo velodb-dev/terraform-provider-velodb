@@ -21,7 +21,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-	"github.com/hashicorp/terraform-plugin-go/tftypes"
 
 	"github.com/velodb-dev/terraform-provider-velodb/internal/client"
 )
@@ -288,14 +287,7 @@ func (r *ClusterResource) Create(ctx context.Context, req resource.CreateRequest
 	}
 
 	// Unknown computed values cannot be persisted if creation later fails.
-	checkpoint := req.Plan
-	var err error
-	checkpoint.Raw, err = tftypes.Transform(req.Plan.Raw, func(_ *tftypes.AttributePath, value tftypes.Value) (tftypes.Value, error) {
-		if !value.IsKnown() {
-			return tftypes.NewValue(value.Type(), nil), nil
-		}
-		return value, nil
-	})
+	checkpoint, err := knownStatePlan(req.Plan)
 	if err != nil {
 		resp.Diagnostics.AddError("Error preparing cluster state", err.Error())
 		return

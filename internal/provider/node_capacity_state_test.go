@@ -15,7 +15,7 @@ func TestNodeCapacityOldStateUpgrade(t *testing.T) {
 	server := providerserver.NewProtocol6(New("test")())()
 	for _, tc := range []struct{ name, raw string }{
 		{"velodb_cluster", `{"id":"c-old","warehouse_id":"w-old","name":"analytics","cluster_type":"COMPUTE","compute_vcpu":16,"cache_gb":400,"node_count":2}`},
-		{"velodb_warehouse", `{"id":"w-old","name":"warehouse","deployment_mode":"SaaS","cloud_provider":"aws","region":"us-east-1","initial_cluster":[{"zone":"us-east-1a","compute_vcpu":16,"cache_gb":400}]}`},
+		{"velodb_warehouse", `{"id":"w-old","name":"warehouse","deployment_mode":"SaaS","cloud_provider":"aws","region":"us-east-1","initial_cluster_id":"c-old","initial_cluster_capacity_adopted":true,"initial_cluster":[{"zone":"us-east-1a","compute_vcpu":16,"cache_gb":400}]}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			upgraded, err := server.UpgradeResourceState(ctx, &tfprotov6.UpgradeResourceStateRequest{TypeName: tc.name, Version: 0, RawState: &tfprotov6.RawState{JSON: []byte(tc.raw)}})
@@ -48,6 +48,14 @@ func TestNodeCapacityOldStateUpgrade(t *testing.T) {
 			}
 			if tc.name == "velodb_cluster" && !attrs["node_vcpu"].IsNull() {
 				t.Fatal("state upgrade must not infer node capacity")
+			}
+			if tc.name == "velodb_warehouse" {
+				if _, exists := attrs["initial_cluster_capacity_adopted"]; exists {
+					t.Fatal("state upgrade retained the removed adoption flag")
+				}
+				if !attrs["initial_cluster_id"].Equal(tftypes.NewValue(tftypes.String, "c-old")) {
+					t.Fatal("state upgrade lost the saved initial cluster ID")
+				}
 			}
 		})
 	}

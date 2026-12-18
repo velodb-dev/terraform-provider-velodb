@@ -32,44 +32,22 @@ func initialCapacityModel(block InitialClusterModel) ClusterResourceModel {
 	return ClusterResourceModel{CapacityModel: block.CapacityModel, ComputeVcpu: block.ComputeVcpu, CacheGb: block.CacheGb, NodeVcpu: block.NodeVcpu, NodeCount: block.NodeCount, NodeCache: block.NodeCache, CacheStorageType: block.CacheStorageType, MemoryPerVcpu: block.MemoryPerVcpu, Ratio: block.Ratio}
 }
 
-// Compare explicit inputs only; local cache and omitted creation defaults are API-defined.
-func initialCapacityMatches(ctx context.Context, config, actual types.List, diags *diag.Diagnostics) bool {
-	wanted := initialCapacity(ctx, config, diags)
-	observed := initialCapacity(ctx, actual, diags)
-	if wanted == nil || observed == nil || diags.HasError() {
-		return false
+const initialClusterCreatingKey = "initial_cluster_creating"
+
+func initialClusterCreatingState(creating bool) []byte {
+	if creating {
+		return []byte("true")
 	}
-	matched := true
-	for _, field := range []struct {
-		name, label, unit string
-		wanted, actual    types.Int64
-	}{
-		{"compute_vcpu", "compute capacity", " vCPUs", wanted.ComputeVcpu, observed.ComputeVcpu},
-		{"cache_gb", "cache", " GB", wanted.CacheGb, observed.CacheGb},
-		{"node_vcpu", "vCPUs per node", "", wanted.NodeVcpu, observed.NodeVcpu},
-		{"node_count", "node count", "", wanted.NodeCount, observed.NodeCount},
-		{"node_cache", "cache per node", " GB", wanted.NodeCache, observed.NodeCache},
-	} {
-		if field.wanted.IsNull() || field.name == "node_cache" && localCache(wanted.CacheStorageType) {
-			continue
-		}
-		if field.wanted.IsUnknown() {
-			matched = false
-			continue
-		}
-		if !knownInt(field.actual) || !field.wanted.Equal(field.actual) {
-			detail := fmt.Sprintf("initial_cluster.%s is %s in the API, but configuration specifies %s. Match the current capacity and apply once before resizing. Remove initial_cluster instead if a separate velodb_cluster resource owns this cluster. This migration does not resize the cluster.", field.name, field.actual.String(), field.wanted.String())
-			if knownInt(field.actual) {
-				detail = fmt.Sprintf("Initial cluster %s is currently %s%s; configuration specifies %s%s. To prevent an unintended resize during migration, set %s = %s and apply once. You can resize afterward.", field.label, field.actual.String(), field.unit, field.wanted.String(), field.unit, field.name, field.actual.String())
-			}
-			diags.AddError("Initial cluster capacity adoption required", detail)
-			matched = false
-		}
-	}
-	return matched
+	return nil
 }
 
-func validateInitialCapacityPlan(ctx context.Context, diags *diag.Diagnostics, plan, state WarehouseResourceModel, config types.List) {
+func initialCapacityChanged(next, prior, configured *InitialClusterModel) bool {
+	return !next.ComputeVcpu.Equal(prior.ComputeVcpu) || !next.CacheGb.Equal(prior.CacheGb) ||
+		!next.NodeVcpu.Equal(prior.NodeVcpu) || !next.NodeCount.Equal(prior.NodeCount) ||
+		configured != nil && !configured.NodeCache.IsNull() && !next.NodeCache.Equal(prior.NodeCache)
+}
+
+func validateInitialCapacityPlan(ctx context.Context, diags *diag.Diagnostics, plan, state WarehouseResourceModel, config types.List, creating bool) {
 	next := initialCapacity(ctx, plan.InitialCluster, diags)
 	prior := initialCapacity(ctx, state.InitialCluster, diags)
 	configured := initialCapacity(ctx, config, diags)
@@ -81,7 +59,11 @@ func validateInitialCapacityPlan(ctx context.Context, diags *diag.Diagnostics, p
 		diags.AddError("Initial cluster is unmanaged", "Warehouse import does not adopt an initial cluster. Omit initial_cluster and import a verified physical cluster separately as velodb_cluster.")
 		return
 	}
-	capacityChanged := !next.ComputeVcpu.Equal(prior.ComputeVcpu) || !next.CacheGb.Equal(prior.CacheGb) || !next.NodeVcpu.Equal(prior.NodeVcpu) || !next.NodeCount.Equal(prior.NodeCount) || configured != nil && !configured.NodeCache.IsNull() && !next.NodeCache.Equal(prior.NodeCache)
+	capacityChanged := initialCapacityChanged(next, prior, configured)
+	if creating && capacityChanged {
+		diags.AddError("Initial cluster capacity change deferred", "Wait for the initial cluster to finish creating and run terraform plan again before resizing.")
+		return
+	}
 	if capacityChanged && (state.InitialClusterID.IsNull() || state.InitialClusterID.IsUnknown() || state.InitialClusterID.ValueString() == "") {
 		diags.AddError("Initial cluster ID unavailable", "The creation-time initial_cluster_id is missing or its cluster was deleted. Restore the configuration; verify and import the physical cluster as velodb_cluster before resizing. The provider will not guess a target.")
 		return
@@ -147,10 +129,10 @@ func saveInitialCapacity(ctx context.Context, state *WarehouseResourceModel, blo
 	diags.Append(d...)
 }
 
-func (r *WarehouseResource) readInitialCapacity(ctx context.Context, state *WarehouseResourceModel, diags *diag.Diagnostics) {
+func (r *WarehouseResource) readInitialCapacity(ctx context.Context, state *WarehouseResourceModel, diags *diag.Diagnostics) bool {
 	block := initialCapacity(ctx, state.InitialCluster, diags)
 	if block == nil || state.ID.IsNull() || state.InitialClusterID.IsNull() || state.InitialClusterID.IsUnknown() || state.InitialClusterID.ValueString() == "" {
-		return
+		return false
 	}
 	cl, err := r.initialClusterDetail(ctx, *state)
 	if err != nil {
@@ -159,30 +141,35 @@ func (r *WarehouseResource) readInitialCapacity(ctx context.Context, state *Ware
 			missingID := state.InitialClusterID.ValueString()
 			state.InitialClusterID = types.StringNull()
 			diags.AddWarning("Initial cluster no longer exists", fmt.Sprintf("Cluster %q was not found. The warehouse and last known capacity remain in state, but resizing is unavailable. Remove initial_cluster to relinquish management; the provider will not select or create another cluster.", missingID))
-			return
+			return false
 		}
 		diags.AddError(userError("reading initial cluster capacity", err))
-		return
+		return false
+	}
+	if cl.Status == "Creating" {
+		diags.AddWarning("Initial cluster is still creating", "The applied capacity will be refreshed once provisioning completes. Capacity changes must wait until then.")
+		return true
 	}
 	if cl.Status == "CreateFailed" {
 		diags.AddError("Initial cluster provisioning failed", "The API reports CreateFailed for the saved initial cluster. The warehouse and cluster IDs are retained for recovery.")
-		return
+		return false
 	}
 	var observed ClusterResourceModel
 	setClusterState(cl, &observed, diags)
 	saveInitialCapacity(ctx, state, *block, observed, diags)
+	return false
 }
 
 func (r *WarehouseResource) updateInitialCapacity(ctx context.Context, config types.List, plan WarehouseResourceModel, state *WarehouseResourceModel, timeout time.Duration, diags *diag.Diagnostics) {
 	next := initialCapacity(ctx, plan.InitialCluster, diags)
+	prior := initialCapacity(ctx, state.InitialCluster, diags)
 	configured := initialCapacity(ctx, config, diags)
-	if diags.HasError() || next == nil || configured == nil {
+	if diags.HasError() || next == nil || prior == nil || configured == nil {
 		return
 	}
 	// The spelling can change without a live cluster when the value is unchanged.
 	if state.InitialClusterID.IsNull() || state.InitialClusterID.IsUnknown() || state.InitialClusterID.ValueString() == "" {
-		prior := initialCapacity(ctx, state.InitialCluster, diags)
-		if prior != nil && (!prior.MemoryPerVcpu.Equal(next.MemoryPerVcpu) || !prior.Ratio.Equal(next.Ratio)) {
+		if !prior.MemoryPerVcpu.Equal(next.MemoryPerVcpu) || !prior.Ratio.Equal(next.Ratio) {
 			prior.MemoryPerVcpu, prior.Ratio = next.MemoryPerVcpu, next.Ratio
 			var stateDiags diag.Diagnostics
 			state.InitialCluster, stateDiags = types.ListValueFrom(ctx, state.InitialCluster.ElementType(ctx), []InitialClusterModel{*prior})
@@ -193,6 +180,14 @@ func (r *WarehouseResource) updateInitialCapacity(ctx context.Context, config ty
 	cl, err := r.initialClusterDetail(ctx, *state)
 	if err != nil {
 		diags.AddError(userError("reading initial cluster capacity", err))
+		return
+	}
+	capacityChanged := initialCapacityChanged(next, prior, configured)
+	if cl.Status == "Creating" {
+		// Saved plans can bypass refresh. Recheck readiness before resizing.
+		if capacityChanged {
+			diags.AddError("Initial cluster capacity change deferred", "Wait for the initial cluster to finish creating and run terraform plan again.")
+		}
 		return
 	}
 	if cl.Status == "CreateFailed" {
@@ -212,15 +207,19 @@ func (r *WarehouseResource) updateInitialCapacity(ctx context.Context, config ty
 	if diags.HasError() {
 		return
 	}
-
-	if !state.InitialCapacityAdopted.ValueBool() {
-		// Recheck at apply to protect saved plans and plans made with refresh disabled.
-		if initialCapacityMatches(ctx, config, state.InitialCluster, diags) {
-			state.InitialCapacityAdopted = types.BoolValue(true)
-		} else if !diags.HasError() {
-			diags.AddError("Initial cluster capacity adoption required", "Capacity inputs must be known and match the current cluster before resizing.")
+	if !capacityChanged {
+		current := initialCapacity(ctx, state.InitialCluster, diags)
+		if current == nil {
+			return
 		}
-		return
+		if initialCapacityChanged(next, current, configured) {
+			diags.AddError("Initial cluster capacity changed since planning", "Run terraform plan again to review the current capacity before applying.")
+			return
+		}
+		// A planned promotion can change the capacity model at the same size.
+		if !nodeManaged || prior.CapacityModel.ValueString() == "NODE_SPEC" {
+			return
+		}
 	}
 
 	resize := &ClusterResource{client: r.client}
