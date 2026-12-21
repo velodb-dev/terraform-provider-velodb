@@ -209,3 +209,7 @@ default `api.velodb.cloud` host.
 Configure `node_vcpu`, `node_count`, and `node_cache` for EBS, or keep legacy `compute_vcpu`/`cache_gb`. See [creation, resizing, and in-place migration](docs/guides/node-capacity.md). Requires a matching Formation API deployment.
 
 Node capacity supports EBS and local NVMe through the creation-only `cache_storage_type` attribute. Omit `node_cache` for local NVMe; its applied capacity is read from the API.
+
+## License
+
+This provider is licensed under the [Apache License, Version 2.0](LICENSE).
