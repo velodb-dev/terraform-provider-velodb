@@ -44,6 +44,7 @@ variable "admin_password" {
 variable "additional_clusters" {
   type = map(object({
     name         = string
+    tags         = optional(map(string))
     zone         = optional(string)
     compute_vcpu = number
     cache_gb     = number
@@ -97,6 +98,7 @@ module "byoc" {
   create_ebs_encryption_key = var.create_ebs_encryption_key
   ebs_kms_key_arn           = var.ebs_kms_key_arn
   tags                      = { purpose = "velodb-provider-live-test" }
+  warehouse_tags            = { managed-by = "terraform", purpose = "velodb-provider-live-test" }
 }
 
 output "bucket_name" {

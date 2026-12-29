@@ -292,7 +292,7 @@ func (r *WarehouseResource) Schema(ctx context.Context, _ resource.SchemaRequest
 				Optional:    true,
 			},
 			"tags": schema.MapAttribute{
-				Description: "Warehouse tags as key/value pairs. Create-only: the management API accepts tags only at creation and does not return or update them, so changing tags after creation is rejected.",
+				Description: "Explicit BYOC warehouse tags. A configured map manages all warehouse tags in place. Use {} to clear them or omit tags to leave them unmanaged.",
 				Optional:    true,
 				ElementType: types.StringType,
 			},
@@ -512,6 +512,9 @@ func (r *WarehouseResource) ValidateConfig(ctx context.Context, req resource.Val
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("deployment_mode"), &deploymentMode)...)
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("enable_tde"), &enableTde)...)
 	validateWarehouseTDE(deploymentMode.ValueString(), enableTde, &resp.Diagnostics)
+	var tags types.Map
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("tags"), &tags)...)
+	validateWarehouseTags(deploymentMode, tags, &resp.Diagnostics)
 
 	var keyID types.Number
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("tde_encryption_key_id"), &keyID)...)
@@ -567,7 +570,7 @@ func (r *WarehouseResource) ModifyPlan(ctx context.Context, req resource.ModifyP
 		return
 	}
 
-	// Update path: reject changes to create-only attributes.
+	// Update path.
 	if !req.State.Raw.IsNull() {
 		var plan, state WarehouseResourceModel
 		resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
@@ -581,6 +584,9 @@ func (r *WarehouseResource) ModifyPlan(ctx context.Context, req resource.ModifyP
 			return
 		}
 		validateWarehouseSecurityEdits(config, state, &resp.Diagnostics)
+		if !config.Tags.IsNull() && !resp.Diagnostics.HasError() {
+			checkTagPlan(ctx, req, resp, state.Tags, "warehouse", state.ID.ValueString(), r.warehouseTags)
+		}
 		if resp.Diagnostics.HasError() {
 			return
 		}
@@ -613,25 +619,6 @@ func (r *WarehouseResource) ModifyPlan(ctx context.Context, req resource.ModifyP
 				resp.Diagnostics.AddAttributeError(path.Root("core_version"), "Invalid core version upgrade", err.Error())
 			}
 		}
-		// Create-only attributes that need a tailored validation error. Other
-		// infrastructure attributes are rejected by their plan modifiers.
-		createOnly := []struct {
-			p                 path.Path
-			planVal, stateVal attr.Value
-			summary, detail   string
-		}{
-			{
-				p:        path.Root("tags"),
-				planVal:  plan.Tags,
-				stateVal: state.Tags,
-				summary:  "Warehouse tags cannot be changed after creation",
-				detail: "The VeloDB management API accepts warehouse tags only at creation time and cannot update them. " +
-					"Revert the tags change, or destroy and recreate the warehouse to apply new tags.",
-			},
-		}
-		for _, a := range createOnly {
-			rejectCreateOnlyChange(&resp.Diagnostics, a.p, a.planVal, a.stateVal, a.summary, a.detail)
-		}
 		return
 	}
 
@@ -653,20 +640,6 @@ func (r *WarehouseResource) ModifyPlan(ctx context.Context, req resource.ModifyP
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("initial_cluster"), &configuredInitial)...)
 	if configured := initialCapacity(ctx, configuredInitial, &resp.Diagnostics); configured != nil {
 		validateLocalNodeCache(&resp.Diagnostics, configured.CacheStorageType, configured.NodeCache, configured.NodeVcpu, types.Int64Null())
-	}
-}
-
-// rejectCreateOnlyChange errors when a create-only attribute is changed after
-// creation. It skips when the planned value is unknown (interpolated — it may
-// resolve to the existing value) or when the prior state has no value (e.g.
-// after import, where create-only fields are never read back and would
-// otherwise block every apply).
-func rejectCreateOnlyChange(diags *diag.Diagnostics, p path.Path, planVal, stateVal attr.Value, summary, detail string) {
-	if planVal.IsUnknown() || stateVal.IsNull() {
-		return
-	}
-	if !planVal.Equal(stateVal) {
-		diags.AddAttributeError(p, summary, detail)
 	}
 }
 
@@ -716,9 +689,11 @@ func (r *WarehouseResource) Create(ctx context.Context, req resource.CreateReque
 		CloudProvider:  plan.CloudProvider.ValueString(),
 		Region:         plan.Region.ValueString(),
 	}
-	var tags map[string]string
-	plan.Tags.ElementsAs(ctx, &tags, false)
-	createReq.Tags = tags
+	validateWarehouseTags(plan.DeploymentMode, plan.Tags, &resp.Diagnostics)
+	createReq.Tags = tagValues(ctx, plan.Tags, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	setOptionalString(&createReq.Version, plan.CoreVersion)
 	setOptionalString(&createReq.VpcMode, plan.VpcMode)
 	setOptionalString(&createReq.SetupMode, plan.SetupMode)
@@ -860,6 +835,7 @@ func (r *WarehouseResource) Create(ctx context.Context, req resource.CreateReque
 	}
 	if wh != nil {
 		r.setWarehouseDetails(ctx, wh, &plan, &resp.Diagnostics)
+		confirmTags("warehouse", result.WarehouseID, plan.Tags, wh.Tags, &resp.Diagnostics)
 	}
 	if err == nil {
 		r.readManagedPublicAccessPolicy(ctx, &plan, &resp.Diagnostics)
@@ -923,7 +899,7 @@ func (r *WarehouseResource) Read(ctx context.Context, req resource.ReadRequest, 
 	priorPasswordVersion := state.AdminPasswordVersion
 	priorTimeouts := state.Timeouts
 
-	r.readWarehouseIntoState(ctx, state.ID.ValueString(), &state, &resp.Diagnostics)
+	remote := r.readWarehouseIntoState(ctx, state.ID.ValueString(), &state, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -936,6 +912,7 @@ func (r *WarehouseResource) Read(ctx context.Context, req resource.ReadRequest, 
 	creating := r.readInitialCapacity(ctx, &state, &resp.Diagnostics)
 	if resp.Private != nil {
 		resp.Diagnostics.Append(resp.Private.SetKey(ctx, initialClusterCreatingKey, initialClusterCreatingState(creating))...)
+		resp.Diagnostics.Append(resp.Private.SetKey(ctx, tagsUnavailableKey, unavailableTags(state.Tags, remote))...)
 	}
 	if resp.Diagnostics.HasError() {
 		return
@@ -972,6 +949,17 @@ func (r *WarehouseResource) Update(ctx context.Context, req resource.UpdateReque
 	defer cancel()
 
 	warehouseID := state.ID.ValueString()
+	updateReq := &client.UpdateWarehouseRequest{}
+	if !plan.Name.Equal(state.Name) {
+		setOptionalString(&updateReq.Name, plan.Name)
+	}
+	validateWarehouseTags(state.DeploymentMode, plan.Tags, &resp.Diagnostics)
+	if !plan.Tags.IsNull() && !plan.Tags.Equal(state.Tags) && !resp.Diagnostics.HasError() {
+		updateReq.Tags = tagPatch(ctx, plan.Tags, &state.Tags, "warehouse", warehouseID, r.warehouseTags, &resp.Diagnostics)
+	}
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	var configuredInitial types.List
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("initial_cluster"), &configuredInitial)...)
 	validateInitialCapacityPlan(ctx, &resp.Diagnostics, plan, state, configuredInitial, false)
@@ -1014,13 +1002,9 @@ func (r *WarehouseResource) Update(ctx context.Context, req resource.UpdateReque
 	}
 	plan.InitialClusterID = state.InitialClusterID
 
-	// Rename via PATCH /warehouses/{id}
-	if !plan.Name.Equal(state.Name) {
-		updateReq := &client.UpdateWarehouseRequest{}
-		s := plan.Name.ValueString()
-		updateReq.Name = &s
+	if updateReq.Name != nil || updateReq.Tags != nil {
 		if err := r.client.UpdateWarehouse(ctx, warehouseID, updateReq); err != nil {
-			resp.Diagnostics.AddError("Error renaming warehouse", err.Error())
+			resp.Diagnostics.AddError(userError("updating warehouse", err))
 			return
 		}
 	}
@@ -1089,7 +1073,8 @@ func (r *WarehouseResource) Update(ctx context.Context, req resource.UpdateReque
 	if plan.EnableTde.IsUnknown() {
 		plan.EnableTde = state.EnableTde
 	}
-	r.readWarehouseIntoState(ctx, warehouseID, &plan, &resp.Diagnostics)
+	remote := r.readWarehouseIntoState(ctx, warehouseID, &plan, &resp.Diagnostics)
+	confirmTags("warehouse", warehouseID, plan.Tags, remote, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -1263,21 +1248,30 @@ func warehouseSecurityBool(value *bool, prior types.Bool) types.Bool {
 	return prior
 }
 
-func (r *WarehouseResource) readWarehouseIntoState(ctx context.Context, warehouseID string, state *WarehouseResourceModel, diags *diag.Diagnostics) {
+func (r *WarehouseResource) warehouseTags(ctx context.Context, id string) (map[string]string, error) {
+	wh, err := r.client.GetWarehouse(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return wh.Tags, nil
+}
+
+func (r *WarehouseResource) readWarehouseIntoState(ctx context.Context, warehouseID string, state *WarehouseResourceModel, diags *diag.Diagnostics) map[string]string {
 	wh, err := r.client.GetWarehouse(ctx, warehouseID)
 	if err != nil {
 		if apiErr, ok := err.(*client.APIError); ok && apiErr.IsNotFound() {
 			state.ID = types.StringNull()
-			return
+			return nil
 		}
 		diags.AddError(userError("reading warehouse", err))
-		return
+		return nil
 	}
 
 	r.setWarehouseDetails(ctx, wh, state, diags)
 	if !diags.HasError() {
 		r.readManagedPublicAccessPolicy(ctx, state, diags)
 	}
+	return wh.Tags
 }
 
 func (r *WarehouseResource) setWarehouseDetails(ctx context.Context, wh *client.WarehouseItem, state *WarehouseResourceModel, diags *diag.Diagnostics) {
@@ -1288,6 +1282,7 @@ func (r *WarehouseResource) setWarehouseDetails(ctx context.Context, wh *client.
 	state.Status = types.StringValue(wh.Status)
 	state.Zone = stringOrNull(wh.Zone)
 	state.DeploymentMode = stringOrNull(wh.DeploymentMode)
+	readSourceTags(ctx, &state.Tags, wh.Tags, "warehouse", wh.WarehouseID, diags)
 	state.CoreVersion = coreVersionForState(state.CoreVersion, wh.CoreVersion)
 	state.PayType = stringOrNull(wh.PayType)
 	state.EndpointServiceID = stringOrNull(wh.EndpointServiceID)

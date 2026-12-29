@@ -40,6 +40,10 @@ func TestAccWarehouseInitialClusterImportDoesNotGuess(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		switch {
+		case req.Method == http.MethodPatch && strings.Contains(req.URL.Path, "/clusters/"):
+			t.Errorf("warehouse import must not write to a physical cluster: %s", req.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
 		case req.URL.Path == "/v1/warehouses/WH-MOCK-001/clusters":
 			lists++
 			writeJSONResponse(t, w, client.PageResponse[client.ClusterItem]{Success: true, Data: clusters, Total: int64(len(clusters))})

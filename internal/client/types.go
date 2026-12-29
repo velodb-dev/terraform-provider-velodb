@@ -66,6 +66,8 @@ type AutoPauseConfig struct {
 
 type UpdateWarehouseRequest struct {
 	Name *string `json:"name,omitempty"`
+	// Nil skips the update. A pointer to an empty map clears all explicit tags.
+	Tags *map[string]string `json:"tags,omitempty"`
 }
 
 type UpgradeWarehouseRequest struct {
@@ -144,17 +146,18 @@ type RegisterWarehousePrivateEndpointRequest struct {
 // --- Cluster ---
 
 type CreateClusterRequest struct {
-	CacheStorageType *int             `json:"cacheStorageType,omitempty"`
-	Name             string           `json:"name"`
-	ClusterType      string           `json:"clusterType"`
-	Zone             *string          `json:"zone,omitempty"`
-	ComputeVcpu      *int             `json:"computeVcpu,omitempty"`
-	MemoryPerVcpu    *int             `json:"memoryPerVcpu,omitempty"`
-	CacheGb          *int             `json:"cacheGb,omitempty"`
-	AutoPause        *AutoPauseConfig `json:"autoPause,omitempty"`
-	NodeVcpu         *int             `json:"nodeVcpu,omitempty"`
-	NodeCount        *int             `json:"nodeCount,omitempty"`
-	NodeCache        *int             `json:"nodeCache,omitempty"`
+	CacheStorageType *int              `json:"cacheStorageType,omitempty"`
+	Name             string            `json:"name"`
+	ClusterType      string            `json:"clusterType"`
+	Zone             *string           `json:"zone,omitempty"`
+	ComputeVcpu      *int              `json:"computeVcpu,omitempty"`
+	MemoryPerVcpu    *int              `json:"memoryPerVcpu,omitempty"`
+	CacheGb          *int              `json:"cacheGb,omitempty"`
+	AutoPause        *AutoPauseConfig  `json:"autoPause,omitempty"`
+	NodeVcpu         *int              `json:"nodeVcpu,omitempty"`
+	NodeCount        *int              `json:"nodeCount,omitempty"`
+	NodeCache        *int              `json:"nodeCache,omitempty"`
+	Tags             map[string]string `json:"tags,omitempty"`
 }
 
 type UpdateClusterRequest struct {
@@ -166,6 +169,8 @@ type UpdateClusterRequest struct {
 	NodeCount   *int             `json:"nodeCount,omitempty"`
 	NodeCache   *int             `json:"nodeCache,omitempty"`
 	ScalingMode string           `json:"scalingMode,omitempty"`
+	// Nil skips the update. A pointer to an empty map clears all explicit overrides.
+	Tags *map[string]string `json:"tags,omitempty"`
 }
 
 type ClusterConnectionInfo struct {
@@ -207,6 +212,7 @@ type ClusterItem struct {
 // ClusterDetail — GET /clusters/{id} returns richer mixed-billing info
 type ClusterDetail struct {
 	ClusterItem
+	Tags           map[string]string      `json:"tags,omitempty"`
 	BillingSummary *ClusterBillingSummary `json:"billingSummary,omitempty"`
 	BillingPools   *ClusterBillingPools   `json:"billingPools,omitempty"`
 }

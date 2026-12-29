@@ -98,6 +98,9 @@ func (r *ClusterResource) ModifyPlan(ctx context.Context, req resource.ModifyPla
 	validateCreateOnlyRatio(&resp.Diagnostics, plannedMemoryPerVcpu(plan.MemoryPerVcpu, plan.Ratio), configuredMemoryPerVcpu(state.MemoryPerVcpu, state.Ratio))
 	validateCacheStorageTypeChange(&resp.Diagnostics, config.CacheStorageType, state.CacheStorageType)
 	validateLocalNodeCache(&resp.Diagnostics, state.CacheStorageType, config.NodeCache, plan.NodeVcpu, state.NodeVcpu)
+	if !config.Tags.IsNull() && !resp.Diagnostics.HasError() {
+		checkTagPlan(ctx, req, resp, state.Tags, "cluster", state.ID.ValueString(), r.clusterTags(state.WarehouseID.ValueString()))
+	}
 	if resp.Diagnostics.HasError() {
 		return
 	}

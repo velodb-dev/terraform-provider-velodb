@@ -39,3 +39,13 @@ resource "velodb_cluster" "dev" {
 output "etl_endpoint" {
   value = velodb_cluster.etl.connection_info[0].public_endpoint
 }
+
+# On a BYOC warehouse, set tags on the cluster to override warehouse defaults.
+resource "velodb_cluster" "reporting" {
+  warehouse_id = velodb_warehouse.byoc.id
+  name         = "reporting"
+  cluster_type = "COMPUTE"
+  compute_vcpu = 4
+  cache_gb     = 100
+  tags         = { team = "reporting" }
+}

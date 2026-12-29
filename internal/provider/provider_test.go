@@ -1,12 +1,16 @@
 package provider
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -27,6 +31,8 @@ func mockAPIServer(t *testing.T) *httptest.Server {
 	byocNetworkDeleted := false
 	byocWarehouseCreated := false
 	byocWarehouseDeleted := false
+	var byocName string
+	var byocTags any
 	byocNetworkZoneMappings := []map[string]any{{"zoneId": "us-east-1a", "subnetId": "subnet-aaa"}}
 	var initialCapacity map[string]any
 	publicPolicy := "DENY_ALL"
@@ -209,6 +215,11 @@ func mockAPIServer(t *testing.T) *httptest.Server {
 				}
 				byocWarehouseCreated = true
 				byocWarehouseDeleted = false
+				byocName, _ = body["name"].(string)
+				byocTags = body["tags"]
+				if byocTags == nil {
+					byocTags = map[string]string{}
+				}
 				writeJSONResponse(t, w, map[string]any{
 					"success": true, "requestId": "mock-create-byoc-wh",
 					"data": map[string]any{"warehouseId": "WH-BYOC-CREATE-001"},
@@ -237,13 +248,27 @@ func mockAPIServer(t *testing.T) *httptest.Server {
 			writeJSONResponse(t, w, map[string]any{
 				"success": true, "requestId": "mock-get-created-byoc-wh",
 				"data": map[string]any{
-					"warehouseId": "WH-BYOC-CREATE-001", "name": "advanced-byoc", "status": "Running",
+					"warehouseId": "WH-BYOC-CREATE-001", "name": byocName, "status": "Running", "tags": byocTags,
 					"cloudProvider": "aws", "region": "us-east-1", "zone": "us-east-1a",
 					"deploymentMode": "BYOC", "coreVersion": "3.0.3", "payType": "PostPaid",
 					"lowerCaseMode": 1,
 					"createdAt":     now.Format(time.RFC3339),
 				},
 			})
+		case http.MethodPatch:
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if name, ok := body["name"].(string); ok {
+				byocName = name
+			}
+			if tags, ok := body["tags"]; ok {
+				byocTags = tags
+			}
+			writeJSONResponse(t, w, map[string]any{"success": true})
 		case http.MethodDelete:
 			byocWarehouseDeleted = true
 			writeJSONResponse(t, w, map[string]any{"success": true, "requestId": "mock-delete-created-byoc-wh", "data": map[string]any{}})
@@ -317,6 +342,7 @@ func mockAPIServer(t *testing.T) *httptest.Server {
 			"success": true, "requestId": "mock-get-byoc-wh",
 			"data": map[string]any{
 				"warehouseId": "WH-BYOC-001", "name": "mock-byoc", "status": "Running",
+				"tags":          map[string]string{"team": "console"},
 				"cloudProvider": "aws", "region": "us-east-1", "zone": "us-east-1a",
 				"deploymentMode": "BYOC", "coreVersion": "3.0.3", "payType": "PostPaid",
 				"endpointServiceName": "com.amazonaws.vpce.us-east-1.vpce-svc-byoc",
@@ -729,7 +755,7 @@ resource "velodb_warehouse" "byoc" {
 				ImportStateId: "WH-BYOC-001",
 				ImportStateCheck: warehouseImportCheck(map[string]string{
 					"id": "WH-BYOC-001", "name": "mock-byoc", "deployment_mode": "BYOC",
-					"cloud_provider": "aws", "region": "us-east-1", "initial_cluster_id": "",
+					"cloud_provider": "aws", "region": "us-east-1", "initial_cluster_id": "", "tags.%": "",
 					"byoc_setup.0.shell_command": "curl https://setup.example.com | bash", "table_name_case_sensitive": "false",
 				}),
 			},
@@ -768,10 +794,36 @@ func TestAccWarehouseAdvancedBYOC(t *testing.T) {
 	ts := mockAPIServer(t)
 	defer ts.Close()
 
-	resource.Test(t, resource.TestCase{
-		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(ts),
-		Steps: []resource.TestStep{{
-			Config: testProviderConfig(ts) + `
+	const warehousePath = "/v1/warehouses/WH-BYOC-CREATE-001"
+	original := ts.Config.Handler
+	var mu sync.Mutex
+	var patches []string
+	passwordAttempts := 0
+	ts.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Method == http.MethodPost && r.URL.Path == warehousePath+"/settings/password" {
+			passwordAttempts++
+			if passwordAttempts == 1 {
+				w.WriteHeader(http.StatusConflict)
+				writeJSONResponse(t, w, map[string]any{"code": "OperationConflict", "message": "password rejected"})
+				return
+			}
+			writeJSONResponse(t, w, map[string]any{"success": true})
+			return
+		}
+		if r.Method == http.MethodPatch && r.URL.Path == warehousePath {
+			var body json.RawMessage
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+				return
+			}
+			patches = append(patches, string(body))
+			r.Body = io.NopCloser(bytes.NewReader(body))
+		}
+		original.ServeHTTP(w, r)
+	})
+	base := testProviderConfig(ts) + `
 resource "velodb_byoc_credential" "test" {
   cloud_provider            = "aws"
   name                      = "production-credential"
@@ -811,7 +863,16 @@ resource "velodb_warehouse" "test" {
     cache_gb     = 400
   }
 }
-`,
+`
+	const tags = `tags               = { environment = "test" }`
+	renamed := strings.Replace(base, "advanced-byoc", "renamed", 1)
+	renamed = strings.Replace(renamed, tags, `tags = { team = "data" }`, 1)
+	cleared := strings.Replace(renamed, `tags = { team = "data" }`, "tags = {}", 1)
+	rotated := strings.Replace(renamed, "TestPass@123", "NewPass@123", 1)
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories(ts),
+		Steps: []resource.TestStep{{
+			Config: base,
 			Check: resource.ComposeAggregateTestCheckFunc(
 				resource.TestCheckResourceAttr("velodb_byoc_credential.test", "id", "123"),
 				resource.TestCheckResourceAttr("velodb_byoc_network.test", "id", "456"),
@@ -822,9 +883,49 @@ resource "velodb_warehouse" "test" {
 				resource.TestCheckResourceAttr("velodb_warehouse.test", "network_config_id", "456"),
 				resource.TestCheckResourceAttr("velodb_warehouse.test", "table_name_case_sensitive", "false"),
 				resource.TestCheckResourceAttr("velodb_warehouse.test", "initial_cluster_id", "CL-BYOC-CREATE-001"),
+				resource.TestCheckResourceAttr("velodb_warehouse.test", "tags.environment", "test"),
 			),
+		}, {
+			Config: base,
+			PreConfig: func() {
+				mu.Lock()
+				defer mu.Unlock()
+				req := httptest.NewRequest(http.MethodPatch, warehousePath, strings.NewReader(`{"tags":{"environment":"console"}}`))
+				original.ServeHTTP(httptest.NewRecorder(), req)
+			},
+			Check: resource.TestCheckResourceAttr("velodb_warehouse.test", "tags.environment", "test"),
+		}, {
+			Config: renamed,
+			Check: resource.ComposeAggregateTestCheckFunc(
+				resource.TestCheckResourceAttr("velodb_warehouse.test", "id", "WH-BYOC-CREATE-001"),
+				resource.TestCheckResourceAttr("velodb_warehouse.test", "name", "renamed"),
+				resource.TestCheckResourceAttr("velodb_warehouse.test", "tags.team", "data"),
+			),
+		}, {
+			Config: cleared,
+			Check:  resource.TestCheckResourceAttr("velodb_warehouse.test", "tags.%", "0"),
+		}, {
+			Config: rotated, ExpectError: regexp.MustCompile("password rejected"),
+		}, {
+			Config: rotated,
+			Check:  resource.TestCheckResourceAttr("velodb_warehouse.test", "tags.team", "data"),
+		}, {
+			Config: strings.Replace(rotated, `tags = { team = "data" }`, "", 1),
+			Check:  resource.TestCheckNoResourceAttr("velodb_warehouse.test", "tags.%"),
+		}, {
+			Config: rotated,
+			Check:  resource.TestCheckResourceAttr("velodb_warehouse.test", "tags.team", "data"),
 		}},
 	})
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{`{"tags":{"environment":"test"}}`, `{"name":"renamed","tags":{"team":"data"}}`, `{"tags":{}}`, `{"tags":{"team":"data"}}`}
+	if !slices.Equal(patches, want) {
+		t.Fatalf("warehouse PATCH bodies = %v, want %v", patches, want)
+	}
+	if passwordAttempts != 2 {
+		t.Fatalf("expected failed password change and retry, got %d requests", passwordAttempts)
+	}
 }
 
 func TestWarehouseCreateBYOCRejectsGuided(t *testing.T) {

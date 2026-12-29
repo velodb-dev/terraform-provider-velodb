@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -27,6 +28,7 @@ func TestNodeUpdatePreservesCompletedOperations(t *testing.T) {
 			}
 			count, gets, pauses := 3, 0, 0
 			status, name := "Running", "analytics"
+			tags := map[string]string{"team": "data"}
 			rebooted := false
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
@@ -46,6 +48,9 @@ func TestNodeUpdatePreservesCompletedOperations(t *testing.T) {
 					}
 					if update.NodeCount != nil {
 						count = *update.NodeCount
+					}
+					if update.Tags != nil {
+						tags = *update.Tags
 					}
 					if update.Name != nil {
 						if strings.Contains(scenario, "rename rejected") {
@@ -86,6 +91,7 @@ func TestNodeUpdatePreservesCompletedOperations(t *testing.T) {
 					}
 					_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{
 						"clusterId": "c", "warehouseId": "w", "name": name, "clusterType": "COMPUTE", "status": status,
+						"tags":             tags,
 						"cacheStorageType": 0, "nodeVcpu": 8, "nodeCount": count, "nodeCache": 200, "capacityModel": "NODE_SPEC",
 					}})
 				}
@@ -125,6 +131,9 @@ func TestNodeUpdatePreservesCompletedOperations(t *testing.T) {
 			if strings.Contains(scenario, "rename") {
 				next.Name = types.StringValue("renamed")
 			}
+			if scenario == "rename rejected" {
+				next.Tags = types.MapValueMust(types.StringType, map[string]attr.Value{"team": types.StringValue("ops")})
+			}
 			if strings.Contains(scenario, "reboot") {
 				next.RebootTrigger = types.Int64Value(1)
 			}
@@ -155,6 +164,9 @@ func TestNodeUpdatePreservesCompletedOperations(t *testing.T) {
 			}
 			if got.ID.ValueString() != "c" || got.NodeCount.ValueInt64() != int64(count) {
 				t.Error("applied node count lost from state after subsequent operation failed")
+			}
+			if scenario == "rename rejected" && (!got.Tags.Equal(next.Tags) || !got.Name.Equal(prior.Name)) {
+				t.Fatalf("expected confirmed tags and prior name after rename failed, got %v and %v", got.Tags, got.Name)
 			}
 			success := strings.HasSuffix(scenario, "succeed")
 			if resp.Diagnostics.HasError() == success {

@@ -15,8 +15,21 @@ zones                  = ["us-east-1a", "us-east-1b", "us-east-1c"]
 #   "us-east-1c" = "10.57.48.0/20"
 # }
 
+# Optional overrides for additional clusters. Omit tags to leave them unmanaged.
 additional_clusters = {}
+# additional_clusters = {
+#   analytics = {
+#     name         = "production_analytics"
+#     compute_vcpu = 8
+#     cache_gb     = 200
+#     tags         = { team = "analytics" }
+#   }
+# }
 
+# Omit warehouse_tags to preserve existing tags. Use {} to clear them.
+warehouse_tags = { team = "data-platform" }
+
+# AWS resources only.
 tags = {
   environment = "production"
   managed-by  = "terraform"

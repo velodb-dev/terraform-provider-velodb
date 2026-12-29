@@ -40,6 +40,7 @@ module "velodb_byoc" {
   node_cache                = var.node_cache
   additional_clusters       = var.additional_clusters
   tags                      = var.tags
+  warehouse_tags            = var.warehouse_tags
   core_version              = var.core_version
   enable_mysql_ssl          = var.enable_mysql_ssl
   enable_http_ssl           = var.enable_http_ssl

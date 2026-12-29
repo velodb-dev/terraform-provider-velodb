@@ -46,6 +46,7 @@ To create more compute clusters, add entries to `additional_clusters` in
 additional_clusters = {
   analytics = {
     name         = "production_analytics"
+    tags         = { team = "analytics" }
     compute_vcpu = 8
     cache_gb     = 200
   }
@@ -54,6 +55,12 @@ additional_clusters = {
 
 Keep the map keys stable. `zone` defaults to the first configured zone. Change
 `name` to rename a cluster; remove a map entry to delete only that cluster.
+
+Set `warehouse_tags = { team = "data" }` for warehouse defaults. Each
+additional cluster can override those keys with its own `tags` map. The
+top-level `tags` input applies to optional module-created AWS KMS keys. When upgrading, omit
+`warehouse_tags` and per-cluster `tags` to preserve existing VeloDB tags.
+Use `{}` to clear one scope. New warehouses have no explicit tags by default.
 
 To also manage a virtual cluster, use a provider release containing
 `velodb_virtual_cluster`, configure three availability zones, and copy the

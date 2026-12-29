@@ -200,9 +200,15 @@ variable "auto_pause" {
 }
 
 variable "tags" {
-  description = "Additional tags for the VeloDB warehouse."
+  description = "Additional tags for AWS KMS keys created by this module."
   type        = map(string)
   default     = {}
+}
+
+variable "warehouse_tags" {
+  description = "Explicit VeloDB warehouse tags. Null leaves tags unmanaged. An empty map clears them."
+  type        = map(string)
+  default     = null
 }
 
 variable "core_version" {
@@ -266,6 +272,7 @@ variable "public_access_policy" {
 variable "additional_clusters" {
   description = "Additional compute clusters keyed by a stable Terraform identifier."
   type = map(object({
+    tags               = optional(map(string))
     name               = string
     zone               = optional(string)
     compute_vcpu       = optional(number)
