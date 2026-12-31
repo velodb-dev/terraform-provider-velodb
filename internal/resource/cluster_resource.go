@@ -51,6 +51,7 @@ type ClusterResourceModel struct {
 	ID               types.String   `tfsdk:"id"`
 	WarehouseID      types.String   `tfsdk:"warehouse_id"`
 	Name             types.String   `tfsdk:"name"`
+	Tags             types.Map      `tfsdk:"tags"`
 	ClusterType      types.String   `tfsdk:"cluster_type"`
 	Zone             types.String   `tfsdk:"zone"`
 	ComputeVcpu      types.Int64    `tfsdk:"compute_vcpu"`
@@ -112,6 +113,11 @@ func (r *ClusterResource) Schema(ctx context.Context, _ resource.SchemaRequest, 
 					stringvalidator.LengthBetween(1, 32),
 					stringvalidator.RegexMatches(regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,31}$`), "must start with a letter and contain only letters, numbers, and underscores"),
 				},
+			},
+			"tags": schema.MapAttribute{
+				Description: "Explicit overrides for a BYOC compute cluster. Use {} to clear them or omit tags to leave them unmanaged.",
+				Optional:    true,
+				ElementType: types.StringType,
 			},
 			"cluster_type": schema.StringAttribute{
 				Description: "Cluster type. Only COMPUTE is supported.",
@@ -241,6 +247,7 @@ func (r *ClusterResource) Schema(ctx context.Context, _ resource.SchemaRequest, 
 func (r *ClusterResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
 	var config ClusterResourceModel
 	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
+	validateTags(config.Tags, &resp.Diagnostics)
 	validateCapacity(&resp.Diagnostics, config.ComputeVcpu, config.CacheGb, config.NodeVcpu, config.NodeCount, config.NodeCache, config.CacheStorageType)
 	var autoPause types.List
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("auto_pause"), &autoPause)...)
@@ -280,10 +287,28 @@ func (r *ClusterResource) Create(ctx context.Context, req resource.CreateRequest
 	warehouseID := plan.WarehouseID.ValueString()
 
 	createReq := buildCreateClusterRequest(plan)
+	validateTags(plan.Tags, &resp.Diagnostics)
+	createReq.Tags = tagValues(ctx, plan.Tags, &resp.Diagnostics)
 	setOptionalString(&createReq.Zone, plan.Zone)
 	createReq.AutoPause = r.buildAutoPause(ctx, plan.AutoPause, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
+	}
+
+	if !plan.Tags.IsNull() {
+		wh, err := r.client.GetWarehouse(ctx, warehouseID)
+		if err != nil {
+			resp.Diagnostics.AddError(userError("checking the parent warehouse for cluster tags", err))
+			return
+		}
+		if normalizeDeploymentMode(wh.DeploymentMode) != "BYOC" {
+			resp.Diagnostics.AddAttributeError(path.Root("tags"), "Cluster tags require BYOC", "Omit tags for SaaS clusters.")
+			return
+		}
+		confirmTags("warehouse", warehouseID, plan.Tags, wh.Tags, &resp.Diagnostics)
+		if resp.Diagnostics.HasError() {
+			return
+		}
 	}
 
 	// Unknown computed values cannot be persisted if creation later fails.
@@ -346,7 +371,8 @@ func (r *ClusterResource) Create(ctx context.Context, req resource.CreateRequest
 		}
 	}
 
-	r.readClusterIntoState(ctx, warehouseID, clusterID, &state, &resp.Diagnostics)
+	remote := r.readClusterIntoState(ctx, warehouseID, clusterID, &state, &resp.Diagnostics)
+	confirmTags("cluster", clusterID, plan.Tags, remote, &resp.Diagnostics)
 }
 
 func buildCreateClusterRequest(plan ClusterResourceModel) *client.CreateClusterRequest {
@@ -380,7 +406,7 @@ func (r *ClusterResource) Read(ctx context.Context, req resource.ReadRequest, re
 	priorRebootTrigger := state.RebootTrigger
 	priorTimeouts := state.Timeouts
 
-	r.readClusterIntoState(ctx, state.WarehouseID.ValueString(), state.ID.ValueString(), &state, &resp.Diagnostics)
+	remote := r.readClusterIntoState(ctx, state.WarehouseID.ValueString(), state.ID.ValueString(), &state, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -391,7 +417,9 @@ func (r *ClusterResource) Read(ctx context.Context, req resource.ReadRequest, re
 
 	state.RebootTrigger = priorRebootTrigger
 	state.Timeouts = priorTimeouts
-
+	if resp.Private != nil {
+		resp.Diagnostics.Append(resp.Private.SetKey(ctx, tagsUnavailableKey, unavailableTags(state.Tags, remote))...)
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -432,6 +460,15 @@ func (r *ClusterResource) Update(ctx context.Context, req resource.UpdateRequest
 	var capacityUpdates []client.UpdateClusterRequest
 	if !nodeManaged {
 		capacityUpdates = legacyCapacityUpdates(plan, state, &resp.Diagnostics)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
+
+	var tags *map[string]string
+	if !plan.Tags.IsNull() && !plan.Tags.Equal(state.Tags) {
+		validateTags(plan.Tags, &resp.Diagnostics)
+		tags = tagPatch(ctx, plan.Tags, &state.Tags, "cluster", clusterID, r.clusterTags(warehouseID), &resp.Diagnostics)
 		if resp.Diagnostics.HasError() {
 			return
 		}
@@ -524,6 +561,13 @@ func (r *ClusterResource) Update(ctx context.Context, req resource.UpdateRequest
 		return
 	}
 
+	if tags != nil {
+		if err := r.client.UpdateCluster(ctx, warehouseID, clusterID, &client.UpdateClusterRequest{Tags: tags}); err != nil {
+			resp.Diagnostics.AddError(userError("updating cluster tags", err))
+			return
+		}
+	}
+
 	// 5. Name change
 	if !plan.Name.Equal(state.Name) {
 		s := plan.Name.ValueString()
@@ -554,7 +598,8 @@ func (r *ClusterResource) Update(ctx context.Context, req resource.UpdateRequest
 		return
 	}
 
-	r.readClusterIntoState(ctx, warehouseID, clusterID, &plan, &resp.Diagnostics)
+	remote := r.readClusterIntoState(ctx, warehouseID, clusterID, &plan, &resp.Diagnostics)
+	confirmTags("cluster", clusterID, plan.Tags, remote, &resp.Diagnostics)
 	if resp.Diagnostics.HasError() {
 		return
 	}
@@ -708,18 +753,30 @@ func connectionInfoAttrTypes() map[string]attr.Type {
 	}
 }
 
-func (r *ClusterResource) readClusterIntoState(ctx context.Context, warehouseID, clusterID string, state *ClusterResourceModel, diags *diag.Diagnostics) {
+func (r *ClusterResource) clusterTags(warehouseID string) func(context.Context, string) (map[string]string, error) {
+	return func(ctx context.Context, clusterID string) (map[string]string, error) {
+		cl, err := r.client.GetCluster(ctx, warehouseID, clusterID)
+		if err != nil {
+			return nil, err
+		}
+		return cl.Tags, nil
+	}
+}
+
+func (r *ClusterResource) readClusterIntoState(ctx context.Context, warehouseID, clusterID string, state *ClusterResourceModel, diags *diag.Diagnostics) map[string]string {
 	cl, err := r.client.GetCluster(ctx, warehouseID, clusterID)
 	if err != nil {
 		if apiErr, ok := err.(*client.APIError); ok && apiErr.IsNotFound() {
 			state.ID = types.StringNull()
-			return
+			return nil
 		}
 		diags.AddError(userError("reading cluster", err))
-		return
+		return nil
 	}
 
 	setClusterState(cl, state, diags)
+	readSourceTags(ctx, &state.Tags, cl.Tags, "cluster", clusterID, diags)
+	return cl.Tags
 }
 
 func setClusterState(cl *client.ClusterDetail, state *ClusterResourceModel, diags *diag.Diagnostics) {

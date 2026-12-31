@@ -493,6 +493,9 @@ func TestGetWarehouseFallsBackToListWhenDetailNotFound(t *testing.T) {
 	if wh.WarehouseID != "WH-BYOC-001" {
 		t.Fatalf("expected fallback warehouse ID, got %q", wh.WarehouseID)
 	}
+	if wh.Tags != nil {
+		t.Fatalf("list fallback must leave source tags unavailable, got %v", wh.Tags)
+	}
 	if wh.DeploymentMode != "BYOC" {
 		t.Fatalf("expected BYOC deployment mode, got %q", wh.DeploymentMode)
 	}

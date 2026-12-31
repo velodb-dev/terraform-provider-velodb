@@ -400,7 +400,7 @@ resource "velodb_warehouse" "this" {
   table_name_case_sensitive = var.table_name_case_sensitive
   enable_mysql_ssl          = var.enable_mysql_ssl
   enable_http_ssl           = var.enable_http_ssl
-  tags                      = local.tags
+  tags                      = var.warehouse_tags
 
   tde_encryption_key_id = local.tde_encryption_enabled ? one(velodb_encryption_key.tde[*].id) : null
   ebs_encryption_key_id = local.ebs_encryption_enabled ? one(velodb_encryption_key.ebs[*].id) : null
@@ -462,6 +462,7 @@ resource "velodb_cluster" "additional" {
 
   warehouse_id       = velodb_warehouse.this.id
   name               = each.value.name
+  tags               = each.value.tags
   cluster_type       = "COMPUTE"
   zone               = coalesce(each.value.zone, local.zone)
   compute_vcpu       = each.value.compute_vcpu

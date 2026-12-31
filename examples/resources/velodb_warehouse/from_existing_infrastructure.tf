@@ -44,6 +44,7 @@ resource "velodb_warehouse" "from_existing" {
   credential_id     = local.credential_id
   network_config_id = local.network_config_id
   admin_password    = var.admin_password
+  tags              = { team = "analytics" }
 
   tde_encryption_key_id = local.tde_key_id
   ebs_encryption_key_id = local.ebs_key_id

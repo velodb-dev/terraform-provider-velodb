@@ -15,6 +15,7 @@ Manages a COMPUTE cluster within a VeloDB Cloud warehouse.
 |---|---|
 | Capacity | Configure legacy `compute_vcpu`/`cache_gb`, or `node_vcpu`/`node_count` plus `node_cache` for EBS. For local NVMe, set `cache_storage_type = 1` and omit `node_cache`. Never combine formats. |
 | Lifecycle state | Set `desired_state` to `running` or `paused`. |
+| BYOC tags | Set `tags` to manage explicit overrides on this compute cluster. |
 | Auto-pause | Configure idle timeout for automatic pause. |
 | Billing | `billing_method` is read from the API. Billing selection is not part of the current create/update schema. |
 | Connection info | Public and private endpoints are exposed as computed attributes. |
@@ -65,6 +66,31 @@ resource "velodb_cluster" "etl" {
 For endpoint discovery, use the
 [`velodb_warehouse_connections` data source](../data-sources/warehouse_connections.md).
 Cluster `connection_info` is null when the API omits it from the detail response.
+
+### BYOC cluster overrides
+
+```terraform
+resource "velodb_cluster" "reporting" {
+  warehouse_id = velodb_warehouse.production.id
+  name         = "reporting"
+  cluster_type = "COMPUTE"
+  compute_vcpu = 4
+  cache_gb     = 100
+  tags         = { team = "reporting" }
+}
+```
+
+Terraform manages the entire explicit override map. Organization tags take
+precedence over cluster overrides, which take precedence over warehouse defaults.
+An explicit override stays in state even when its value matches the warehouse.
+Use `tags = {}` to clear overrides and restore inheritance. Omit `tags` or set
+it to `null` to leave overrides unmanaged, including on import. Removing the
+argument preserves remote tags.
+
+To manage the original cluster's overrides, import it separately using
+`warehouse_id/cluster_id`. Reading and changing overrides require
+`warehouse.settings.read` and `warehouse.settings.update` on the parent
+warehouse when IAM permissions apply.
 
 ### Paused dev cluster (cost savings)
 
@@ -151,6 +177,7 @@ resource "velodb_cluster" "c" {
 - `reboot_trigger` (Number) Increment to trigger a cluster reboot.
 - `memory_per_vcpu` (Number, Optional/Computed) GB of memory per vCPU. Set `4` or `8` at creation. Omission uses the API default of `8`. Refresh and import populate this field when the API returns the applied value.
 - `ratio` (Number) Deprecated alias for `memory_per_vcpu`. Set only one of these fields.
+- `tags` (Map of String) Explicit overrides for a BYOC compute cluster. Use `{}` to clear them or omit `tags` to leave them unmanaged.
 - `timeouts` (Block, Optional) (see [below for nested schema](#nestedblock--timeouts))
 - `zone` (String) Availability zone. Changing this forces a new resource.
 

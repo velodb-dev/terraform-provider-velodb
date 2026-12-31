@@ -207,6 +207,39 @@ func TestTransportRetriesRateLimitedDelete(t *testing.T) {
 	}
 }
 
+func TestTaggedClusterCreateReplaysOriginalRequestWhileProcessing(t *testing.T) {
+	c := NewFormationClient("localhost", "test-key", 1, 0)
+	var firstID, firstBody string
+	calls := 0
+	c.HTTPClient.Transport.(*formationTransport).base = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		body, err := io.ReadAll(req.Body)
+		if err != nil {
+			return nil, err
+		}
+		id := req.Header.Get("RequestId")
+		if calls == 1 {
+			firstID, firstBody = id, string(body)
+			return &http.Response{
+				StatusCode: http.StatusAccepted, Header: http.Header{"Retry-After": []string{"0"}},
+				Body: io.NopCloser(strings.NewReader(`{"data":{"status":"processing"}}`)), Request: req,
+			}, nil
+		}
+		if id == "" || id != firstID || string(body) != firstBody || !strings.Contains(firstBody, `"tags":{"team":"data"}`) {
+			t.Fatal("retry must preserve the original request ID and tagged payload")
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"success":true,"data":{"clusterId":"original"}}`)), Request: req,
+		}, nil
+	})
+	result, err := c.CreateCluster(context.Background(), "w", &CreateClusterRequest{
+		Name: "analytics", ClusterType: "COMPUTE", Tags: map[string]string{"team": "data"},
+	})
+	if err != nil || calls != 2 || result.ClusterID != "original" {
+		t.Fatalf("unexpected create outcome: calls=%d result=%v error=%v", calls, result, err)
+	}
+}
+
 func TestTransportReplaysWriteBodyAndClosesRetryResponse(t *testing.T) {
 	retryBody := &trackedReadCloser{Reader: strings.NewReader(`{"success":false}`)}
 	var requestBodies []string
@@ -251,6 +284,7 @@ func TestTransportReplaysWriteBodyAndClosesRetryResponse(t *testing.T) {
 		DeploymentMode: "BYOC",
 		CloudProvider:  "aws",
 		Region:         "us-east-1",
+		Tags:           map[string]string{"team": "data"},
 	})
 	if err != nil {
 		t.Fatalf("CreateWarehouse: %v", err)

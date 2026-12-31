@@ -5,12 +5,40 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/velodb-dev/terraform-provider-velodb/internal/client"
 )
+
+func TestWarehouseTagReadback(t *testing.T) {
+	prior := types.MapValueMust(types.StringType, map[string]attr.Value{"team": types.StringValue("data")})
+	remote := map[string]string{"team": "console"}
+	for _, tc := range []struct {
+		name   string
+		prior  types.Map
+		remote map[string]string
+		want   types.Map
+		warn   bool
+	}{
+		{"unmanaged", types.MapNull(types.StringType), remote, types.MapNull(types.StringType), false},
+		{"drift", prior, remote, types.MapValueMust(types.StringType, map[string]attr.Value{"team": types.StringValue("console")}), false},
+		{"cleared", prior, map[string]string{}, types.MapValueMust(types.StringType, nil), false},
+		{"unreadable", prior, nil, prior, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := WarehouseResourceModel{Tags: tc.prior}
+			var diags diag.Diagnostics
+			(&WarehouseResource{}).setWarehouseDetails(context.Background(), &client.WarehouseItem{Tags: tc.remote}, &state, &diags)
+			if diags.HasError() || (len(diags.Warnings()) > 0) != tc.warn || !state.Tags.Equal(tc.want) {
+				t.Fatalf("tags = %v, want %v, diagnostics = %v", state.Tags, tc.want, diags)
+			}
+		})
+	}
+}
 
 func TestWarehouseAssociationIDsAreOptionalComputed(t *testing.T) {
 	var resp resource.SchemaResponse

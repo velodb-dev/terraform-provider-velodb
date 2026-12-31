@@ -111,9 +111,42 @@ implementation, move its Terraform state to the separate resource before
 applying; see the virtual-cluster resource documentation. Use a provider
 release that includes `velodb_virtual_cluster` for the separate resource.
 
-Set `tags` to apply extra key/value pairs to the AWS resources and the VeloDB
-warehouse (all get a `managed-by = terraform` tag by default). Warehouse tags
-are create-only, so they cannot be changed after the warehouse exists. Set `core_version` to `"26.1"` (backend selects the latest patch) or `"26.1.1"`
+### BYOC tags and upgrades
+
+`tags` applies to AWS resources created by this module. The module merges it with
+`managed-by = "terraform"` for AWS. Use `warehouse_tags` for VeloDB warehouse
+defaults and `additional_clusters.<key>.tags` for explicit cluster overrides.
+The initial cluster inherits warehouse defaults. Organization tags take
+precedence over cluster overrides, which take precedence over warehouse defaults.
+
+```hcl
+tags           = { cost_center = "shared" }
+warehouse_tags = { team = "data" }
+additional_clusters = {
+  analytics = {
+    name         = "production_analytics"
+    compute_vcpu = 8
+    cache_gb     = 200
+    tags         = { team = "analytics" }
+  }
+}
+```
+
+When upgrading from the previous module, omit `warehouse_tags` and each cluster's
+`tags` to preserve all existing remote tags, including Console additions.
+New warehouses start with no explicit tags by default. To keep managing the
+previous warehouse defaults, set `warehouse_tags` to the complete map, including
+`managed-by = "terraform"` and any keys you want to retain. For a wrapper
+module that passes the old AWS map through `var.tags`, the previous defaults
+were `merge({ managed-by = "terraform" }, var.tags)`.
+
+A configured map replaces all explicit tags at its scope. Use `{}` to clear
+that scope. Removing the argument or setting it to `null` stops management
+without a tag write. Use a provider release with BYOC tag support.
+
+### Warehouse version
+
+Set `core_version` to `"26.1"` (backend selects the latest patch) or `"26.1.1"`
 at creation. Change it to an exact three-part version such as `"26.1.2"` to
 upgrade the same warehouse in place. A two-part creation selector remains
 two-part in Terraform state; the provider reads the actual patch internally

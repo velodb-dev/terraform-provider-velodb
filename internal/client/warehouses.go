@@ -81,6 +81,8 @@ func findWarehouseInList(warehouses []WarehouseItem, warehouseID string) *Wareho
 	for i := range warehouses {
 		if warehouses[i].WarehouseID == warehouseID {
 			normalizeWarehouseItem(&warehouses[i])
+			// Only detail responses establish the readable source map.
+			warehouses[i].Tags = nil
 			return &warehouses[i]
 		}
 	}

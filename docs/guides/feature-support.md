@@ -42,10 +42,15 @@ only — SaaS warehouses use the `velodb_warehouse` resource directly.
 | `vpc_mode` | ✅ | 🚫 Create-only | BYOC | `auto` |
 | `admin_password` | ✅ | ✅ In-place (change the value or bump `admin_password_version`) | Both | ✅ `admin_password` |
 | `table_name_case_sensitive` | ✅ | 🚫 Create-only | Both | ✅ `table_name_case_sensitive` |
-| `tags` | ✅ | 🚫 Create-only | Both | ✅ `tags` |
+| `tags` | ✅ | ✅ In-place | BYOC | ✅ `warehouse_tags` |
 
 ¹ Advanced BYOC (what the modules use) requires `aws`. VeloDB Cloud SaaS also
 runs on Azure, but this Terraform provider has only been tested with `aws`.
+
+Both modules use `tags` for AWS resources. Use `warehouse_tags` to manage
+warehouse defaults and `additional_clusters.<key>.tags` for explicit cluster
+overrides. Omit either map to preserve existing tags during upgrades, or set
+it to `{}` to clear that scope. New warehouses have no explicit tags by default.
 
 ## Core version
 
@@ -111,6 +116,7 @@ additional clusters. See [initial-cluster capacity](node-capacity.md#warehouse-a
 | `initial_cluster.auto_pause` | ✅ | Creation only in this block | Both | ✅ `auto_pause` |
 | `initial_cluster.memory_per_vcpu` | ✅ | Creation only | Both | ✅ `memory_per_vcpu` |
 | additional clusters | — | ✅ `velodb_cluster` | Both | ✅ `additional_clusters` (incl. `auto_pause`) |
+| `velodb_cluster.tags` | ✅ | ✅ In-place | BYOC | ✅ `additional_clusters.<key>.tags` |
 
 ## Virtual clusters
 
